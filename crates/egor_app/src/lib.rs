@@ -199,6 +199,7 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Focused(false) => self.input.release_all(),
             WindowEvent::RedrawRequested => {
                 let Some(window) = &self.window else { return };
                 let (Some(resource), Some(handler)) = (&mut self.resource, &mut self.handler)

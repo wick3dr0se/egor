@@ -17,6 +17,26 @@ pub struct Input {
 }
 
 impl Input {
+    /// Drop every held key and button, as if they were released.
+    ///
+    /// A window that loses focus never sees the keyup for a key held at the
+    /// time, so without this a direction stays held forever and keeps
+    /// overriding whatever the app does next.
+    pub fn release_all(&mut self) {
+        for (current, previous) in self.keyboard.values_mut() {
+            *previous = *current;
+            *current = ElementState::Released;
+        }
+
+        for (current, previous) in self.mouse_buttons.values_mut() {
+            *previous = *current;
+            *current = ElementState::Released;
+        }
+
+        self.mouse_delta = (0.0, 0.0);
+        self.mouse_wheel_delta = 0.0;
+    }
+
     /// Update keyboard state from a `winit` KeyEvent
     pub(crate) fn update_key(&mut self, event: KeyEvent, consumed: bool) {
         if let PhysicalKey::Code(key_code) = event.physical_key {
@@ -281,6 +301,22 @@ mod tests {
 
         input.set_key(KeyCode::KeyW, ElementState::Pressed, false);
         input.set_key(KeyCode::KeyW, ElementState::Released, true);
+        assert!(input.key_released(KeyCode::KeyW));
+    }
+
+    #[test]
+    fn losing_focus_drops_held_keys() {
+        let mut input = Input::default();
+        input.set_key(KeyCode::KeyW, Pressed, false);
+        input.set_mouse_button(MouseButton::Left, Pressed, false);
+        assert!(input.key_held(KeyCode::KeyW));
+
+        // no keyup arrives when the window goes away, so the press would
+        // otherwise stay held and keep driving the app
+        input.release_all();
+
+        assert!(!input.key_held(KeyCode::KeyW));
+        assert!(!input.mouse_held(MouseButton::Left));
         assert!(input.key_released(KeyCode::KeyW));
     }
 
