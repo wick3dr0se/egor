@@ -10,15 +10,56 @@ use wgpu::{
     TextureView, TextureViewDimension,
 };
 
-use crate::{TextureFilter, TextureRegion, target::OffscreenTarget};
+use crate::{TextureRegion, target::OffscreenTarget};
+
+/// How a texture is sampled when a texel does not land on a pixel centre
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextureFilter {
+    /// Sharp squares, for pixel art and tilesets
+    #[default]
+    Nearest,
+    /// Smooth blends, for photographs and scaled sprites
+    Linear,
+}
+
+/// The samplers every texture can bind, one per filter mode
+struct Samplers {
+    nearest: Sampler,
+    linear: Sampler,
+}
+
+impl Samplers {
+    fn new(device: &Device) -> Self {
+        let sampler = |filter: FilterMode| {
+            device.create_sampler(&SamplerDescriptor {
+                address_mode_u: AddressMode::ClampToEdge,
+                address_mode_v: AddressMode::ClampToEdge,
+                mag_filter: filter,
+                min_filter: filter,
+                ..Default::default()
+            })
+        };
+        Self {
+            nearest: sampler(FilterMode::Nearest),
+            linear: sampler(FilterMode::Linear),
+        }
+    }
+
+    fn get(&self, filter: TextureFilter) -> &Sampler {
+        match filter {
+            TextureFilter::Nearest => &self.nearest,
+            TextureFilter::Linear => &self.linear,
+        }
+    }
+}
 
 /// A GPU texture that can be bound in shaders for rendering
 ///
-/// Wraps a `wgpu::Texture`, its view, sampler, & bind group
+/// Wraps a `wgpu::Texture` & one bind group per filter mode
 pub(crate) struct GpuTexture {
     /// Absent for textures wrapped from an offscreen target's view
     texture: Option<wgpu::Texture>,
-    bind_group: BindGroup,
+    bind_groups: [BindGroup; 2],
 }
 
 impl GpuTexture {
@@ -44,8 +85,19 @@ impl GpuTexture {
         })
     }
 
+    /// One bind group per filter, so a draw picks the sampler instead of the texture
+    fn create_bind_groups(
+        device: &Device,
+        layout: &BindGroupLayout,
+        view: &TextureView,
+        samplers: &Samplers,
+    ) -> [BindGroup; 2] {
+        [TextureFilter::Nearest, TextureFilter::Linear]
+            .map(|filter| Self::create_bind_group(device, layout, view, samplers.get(filter)))
+    }
+
     /// Creates a new texture from raw RGBA image data,
-    /// uploads the data, & builds the bind group using the layout and shared sampler
+    /// uploads the data, & builds a bind group per filter using the layout and samplers
     ///
     /// - `data`: Must be in tightly packed 8-bit RGBA format
     /// - `width`, `height`: Dimensions of the image in pixels
@@ -53,7 +105,7 @@ impl GpuTexture {
         device: &Device,
         queue: &Queue,
         layout: &BindGroupLayout,
-        sampler: &Sampler,
+        samplers: &Samplers,
         data: &[u8],
         width: u32,
         height: u32,
@@ -93,11 +145,11 @@ impl GpuTexture {
             },
         );
         let view = texture.create_view(&Default::default());
-        let bind_group = Self::create_bind_group(device, layout, &view, sampler);
+        let bind_groups = Self::create_bind_groups(device, layout, &view, samplers);
 
         Self {
             texture: Some(texture),
-            bind_group,
+            bind_groups,
         }
     }
 
@@ -141,11 +193,11 @@ impl GpuTexture {
         view: &TextureView,
         device: &Device,
         layout: &BindGroupLayout,
-        sampler: &Sampler,
+        samplers: &Samplers,
     ) -> Self {
         Self {
             texture: None,
-            bind_group: Self::create_bind_group(device, layout, view, sampler),
+            bind_groups: Self::create_bind_groups(device, layout, view, samplers),
         }
     }
 
@@ -156,13 +208,13 @@ impl GpuTexture {
         device: &Device,
         queue: &Queue,
         layout: &BindGroupLayout,
-        sampler: &Sampler,
+        samplers: &Samplers,
     ) -> Self {
         Self::from_bytes(
             device,
             queue,
             layout,
-            sampler,
+            samplers,
             &[255u8, 255, 255, 255],
             1,
             1,
@@ -172,8 +224,12 @@ impl GpuTexture {
     /// Binds this texture at the given index in the render pass
     ///
     /// - `index` must match the bind group index used in the pipeline layout
-    pub fn bind(&self, pass: &mut RenderPass, index: u32) {
-        pass.set_bind_group(index, &self.bind_group, &[]);
+    pub fn bind(&self, pass: &mut RenderPass, index: u32, filter: TextureFilter) {
+        let bind_group = match filter {
+            TextureFilter::Nearest => &self.bind_groups[0],
+            TextureFilter::Linear => &self.bind_groups[1],
+        };
+        pass.set_bind_group(index, bind_group, &[]);
     }
 }
 
@@ -225,9 +281,7 @@ struct Slot {
 
 pub(crate) struct Textures {
     layout: BindGroupLayout,
-    default_sampler: Sampler,
-    linear_clamp_sampler: Sampler,
-    nearest_clamp_sampler: Sampler,
+    samplers: Samplers,
     default_texture: GpuTexture,
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -257,31 +311,13 @@ impl Textures {
             ],
         });
 
-        let default_sampler = device.create_sampler(&Default::default());
+        let samplers = Samplers::new(device);
 
-        let linear_clamp_sampler = device.create_sampler(&SamplerDescriptor {
-            address_mode_u: AddressMode::ClampToEdge,
-            address_mode_v: AddressMode::ClampToEdge,
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
-        });
-
-        let nearest_clamp_sampler = device.create_sampler(&SamplerDescriptor {
-            address_mode_u: AddressMode::ClampToEdge,
-            address_mode_v: AddressMode::ClampToEdge,
-            mag_filter: FilterMode::Nearest,
-            min_filter: FilterMode::Nearest,
-            ..Default::default()
-        });
-
-        let default_texture = GpuTexture::create_default(device, queue, &layout, &default_sampler);
+        let default_texture = GpuTexture::create_default(device, queue, &layout, &samplers);
 
         Self {
             layout,
-            default_sampler,
-            linear_clamp_sampler,
-            nearest_clamp_sampler,
+            samplers,
             default_texture,
             slots: Vec::new(),
             free: Vec::new(),
@@ -341,15 +377,9 @@ impl Textures {
         }
     }
 
-    pub fn insert(
-        &mut self,
-        device: &Device,
-        queue: &Queue,
-        data: &[u8],
-        texture_filter: TextureFilter,
-    ) -> TextureId {
+    pub fn insert(&mut self, device: &Device, queue: &Queue, data: &[u8]) -> TextureId {
         let (w, h, img) = Self::decode_rgba(data);
-        self.insert_raw(device, queue, w, h, &img, texture_filter)
+        self.insert_raw(device, queue, w, h, &img)
     }
 
     pub fn insert_raw(
@@ -359,17 +389,9 @@ impl Textures {
         w: u32,
         h: u32,
         data: &[u8],
-        texture_filter: TextureFilter,
     ) -> TextureId {
-        let texture = GpuTexture::from_bytes(
-            device,
-            queue,
-            &self.layout,
-            self.sampler_for_texture_filter(texture_filter),
-            data,
-            w,
-            h,
-        );
+        let texture =
+            GpuTexture::from_bytes(device, queue, &self.layout, &self.samplers, data, w, h);
         self.alloc(texture)
     }
 
@@ -392,38 +414,13 @@ impl Textures {
         h: u32,
         data: &[u8],
     ) {
-        let texture = GpuTexture::from_bytes(
-            device,
-            queue,
-            &self.layout,
-            &self.default_sampler,
-            data,
-            w,
-            h,
-        );
+        let texture =
+            GpuTexture::from_bytes(device, queue, &self.layout, &self.samplers, data, w, h);
         self.slots[id.index as usize].texture = Some(texture);
     }
 
-    #[inline]
-    fn sampler_for_texture_filter(&self, texture_filter: TextureFilter) -> &Sampler {
-        match texture_filter {
-            TextureFilter::Linear => &self.linear_clamp_sampler,
-            TextureFilter::Nearest => &self.nearest_clamp_sampler,
-        }
-    }
-
-    pub fn insert_offscreen(
-        &mut self,
-        device: &Device,
-        offscreen: &OffscreenTarget,
-        texture_filter: TextureFilter,
-    ) -> TextureId {
-        let texture = GpuTexture::from_view(
-            offscreen.view(),
-            device,
-            &self.layout,
-            self.sampler_for_texture_filter(texture_filter),
-        );
+    pub fn insert_offscreen(&mut self, device: &Device, offscreen: &OffscreenTarget) -> TextureId {
+        let texture = GpuTexture::from_view(offscreen.view(), device, &self.layout, &self.samplers);
         self.alloc(texture)
     }
 }

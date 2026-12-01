@@ -3,7 +3,7 @@ use wgpu::{
     RenderPass,
 };
 
-use crate::texture::TextureId;
+use crate::texture::{TextureFilter, TextureId};
 use crate::{ClipRect, Space, instance::Instance, vertex::Vertex};
 
 /// What separates one batch from another: draws sharing all of it merge
@@ -15,6 +15,8 @@ pub struct BatchKey {
     pub space: Space,
     /// Lower layers draw first; the key decides what can merge, not the order
     pub layer: i16,
+    /// How the texture samples, so one texture can be crisp in one draw and smooth in another
+    pub filter: TextureFilter,
 }
 
 /// A batch of geometry (vertices + indices) that can be drawn in a single GPU call

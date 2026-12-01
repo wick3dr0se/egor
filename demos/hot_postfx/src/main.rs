@@ -1,5 +1,8 @@
 use egor::{
-    app::{App, FrameContext}, hot::{HotFn, HotFnPtr}, math::{Vec2, vec2}, render::{Align, Color, Graphics, OffscreenTarget, Texture, TextureFilter},
+    app::{App, FrameContext},
+    hot::{HotFn, HotFnPtr},
+    math::{Vec2, vec2},
+    render::{Align, Color, Graphics, OffscreenTarget, Texture},
 };
 
 use std::fs;
@@ -27,7 +30,7 @@ fn new_postfx(gfx: &mut Graphics) -> PostFx {
     let mut target = gfx.create_offscreen(size.0, size.1);
 
     PostFx {
-        texture: gfx.offscreen_as_texture(&mut target, TextureFilter::Linear),
+        texture: gfx.offscreen_as_texture(&mut target),
         target,
         size,
         // HOT RELOAD: edit this and the state rebuilds, swapping the effect live.
@@ -61,7 +64,7 @@ fn main() {
             let wanted = (size.x as u32, size.y as u32);
             if postfx.size != wanted {
                 let mut target = gfx.create_offscreen(wanted.0, wanted.1);
-                postfx.texture = gfx.offscreen_as_texture(&mut target, TextureFilter::Linear);
+                postfx.texture = gfx.offscreen_as_texture(&mut target);
                 postfx.target = target;
                 postfx.size = wanted;
             }

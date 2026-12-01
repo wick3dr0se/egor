@@ -9,12 +9,6 @@ pub mod vertex;
 
 pub use wgpu::{Device, Queue, RenderPass, TextureFormat};
 
-#[derive(Clone, Copy, Debug)]
-pub enum TextureFilter {
-    Linear,
-    Nearest,
-}
-
 /// What the device favors when it allocates memory
 ///
 /// wgpu's own hints also carry a manual allocator configuration, which egor does not
@@ -49,7 +43,7 @@ use wgpu::{
     util::{BufferInitDescriptor, DeviceExt, new_instance_with_webgpu_detection},
 };
 
-pub use texture::{Texture, TextureId};
+pub use texture::{Texture, TextureFilter, TextureId};
 
 use crate::{
     batch::{BatchKey, GeometryBatch},
@@ -468,7 +462,7 @@ impl Renderer {
         batch.upload(&self.gpu.device, &self.gpu.queue);
 
         let texture = self.textures.get(key.texture);
-        texture.bind(r_pass, 0);
+        texture.bind(r_pass, 0, key.filter);
 
         let (pipeline, uniform_ids) = self.pipelines.resolve(key.shader);
 
@@ -550,30 +544,24 @@ impl Renderer {
     }
 
     /// Adds an offscreen target texture, freed when the handle drops
-    pub fn add_offscreen_texture(
-        &mut self,
-        offscreen: &mut OffscreenTarget,
-        texture_filter: TextureFilter,
-    ) -> Texture {
-        let id = self
-            .textures
-            .insert_offscreen(&self.gpu.device, offscreen, texture_filter);
+    pub fn add_offscreen_texture(&mut self, offscreen: &mut OffscreenTarget) -> Texture {
+        let id = self.textures.insert_offscreen(&self.gpu.device, offscreen);
         Texture::new(id, &self.freed)
     }
 
     /// Adds a new texture from image bytes, freed when the handle drops
-    pub fn add_texture(&mut self, data: &[u8], texture_filter: TextureFilter) -> Texture {
+    pub fn add_texture(&mut self, data: &[u8]) -> Texture {
         let id = self
             .textures
-            .insert(&self.gpu.device, &self.gpu.queue, data, texture_filter);
+            .insert(&self.gpu.device, &self.gpu.queue, data);
         Texture::new(id, &self.freed)
     }
 
     /// Adds a texture from raw RGBA bytes, freed when the handle drops
-    pub fn add_texture_raw(&mut self, w: u32, h: u32, data: &[u8], texture_filter: TextureFilter) -> Texture {
+    pub fn add_texture_raw(&mut self, w: u32, h: u32, data: &[u8]) -> Texture {
         let id = self
             .textures
-            .insert_raw(&self.gpu.device, &self.gpu.queue, w, h, data, texture_filter);
+            .insert_raw(&self.gpu.device, &self.gpu.queue, w, h, data);
         Texture::new(id, &self.freed)
     }
 

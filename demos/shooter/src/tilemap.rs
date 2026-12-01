@@ -8,7 +8,7 @@ use serde_json::from_str;
 
 use egor::{
     math::{Rect, Vec2, vec2},
-    render::{Color, Graphics, Texture, TextureFilter},
+    render::{Color, Graphics, Texture},
 };
 
 #[derive(Deserialize, Debug)]
@@ -130,7 +130,7 @@ impl EgorMap {
                 continue;
             }
 
-            let tex = gfx.load_texture(bytes, TextureFilter::Linear);
+            let tex = gfx.load_texture(bytes);
             let (aw, ah) = image::load_from_memory(bytes).unwrap().dimensions();
 
             self.sets.insert(

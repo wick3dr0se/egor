@@ -1,5 +1,8 @@
 use egor::{
-    app::{App, FrameContext}, input::MouseButton, math::{Vec2, vec2}, render::{Color, Texture, TextureFilter},
+    app::{App, FrameContext},
+    input::MouseButton,
+    math::{Vec2, vec2},
+    render::{Color, Texture},
 };
 use rand::{Rng, rngs::ThreadRng};
 
@@ -46,7 +49,7 @@ fn main() {
             let size = gfx.screen_size();
 
             if timer.frame == 0 {
-                ferris_tex = Some(gfx.load_texture(include_bytes!("../assets/ferris_smol.png"), TextureFilter::Linear));
+                ferris_tex = Some(gfx.load_texture(include_bytes!("../assets/ferris_smol.png")));
                 crabs.extend((0..2).map(|_| spawn_crab(&mut rng, size)));
             }
 

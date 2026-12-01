@@ -1,6 +1,6 @@
 use crate::{color::Color, math::Rect};
 use egor_render::{
-    Space, Texture,
+    Space, Texture, TextureFilter,
     batch::{BatchKey, GeometryBatch},
     instance::Instance,
     vertex::Vertex,
@@ -223,6 +223,11 @@ impl<'a> RectangleBuilder<'a> {
     /// passed straight through without unwrapping.
     pub fn texture(mut self, texture: impl Into<Option<&'a Texture>>) -> Self {
         self.key.texture = texture.into().map(Texture::id);
+        self
+    }
+    /// How the texture is sampled; nearest keeps pixels sharp, linear smooths them
+    pub fn filter(mut self, filter: TextureFilter) -> Self {
+        self.key.filter = filter;
         self
     }
     /// Custom UV coordinates as (u0, v0, u1, v1).
