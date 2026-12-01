@@ -5,7 +5,7 @@ use cosmic_text::{
     SwashImage, Weight,
 };
 use egor_render::{
-    Renderer, Space, Texture, TextureId, TextureRegion, batch::BatchKey, instance::Instance,
+    Renderer, Space, Texture, TextureFilter, TextureId, TextureRegion, batch::BatchKey, instance::Instance,
 };
 use glam::{Mat2, Vec2};
 
@@ -78,7 +78,7 @@ impl GlyphAtlas {
         }
 
         self.pixels = vec![0; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize];
-        let texture = renderer.add_texture_raw(ATLAS_SIZE, ATLAS_SIZE, &self.pixels);
+        let texture = renderer.add_texture_raw(ATLAS_SIZE, ATLAS_SIZE, &self.pixels, TextureFilter::Linear);
         let id = texture.id();
         self.texture = Some(texture);
         id

@@ -10,7 +10,7 @@ use wgpu::{
     TextureView, TextureViewDimension,
 };
 
-use crate::{TextureRegion, target::OffscreenTarget};
+use crate::{TextureFilter, TextureRegion, target::OffscreenTarget};
 
 /// A GPU texture that can be bound in shaders for rendering
 ///
@@ -227,6 +227,7 @@ pub(crate) struct Textures {
     layout: BindGroupLayout,
     default_sampler: Sampler,
     linear_clamp_sampler: Sampler,
+    nearest_clamp_sampler: Sampler,
     default_texture: GpuTexture,
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -266,12 +267,21 @@ impl Textures {
             ..Default::default()
         });
 
+        let nearest_clamp_sampler = device.create_sampler(&SamplerDescriptor {
+            address_mode_u: AddressMode::ClampToEdge,
+            address_mode_v: AddressMode::ClampToEdge,
+            mag_filter: FilterMode::Nearest,
+            min_filter: FilterMode::Nearest,
+            ..Default::default()
+        });
+
         let default_texture = GpuTexture::create_default(device, queue, &layout, &default_sampler);
 
         Self {
             layout,
             default_sampler,
             linear_clamp_sampler,
+            nearest_clamp_sampler,
             default_texture,
             slots: Vec::new(),
             free: Vec::new(),
@@ -331,9 +341,15 @@ impl Textures {
         }
     }
 
-    pub fn insert(&mut self, device: &Device, queue: &Queue, data: &[u8]) -> TextureId {
+    pub fn insert(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        data: &[u8],
+        texture_filter: TextureFilter,
+    ) -> TextureId {
         let (w, h, img) = Self::decode_rgba(data);
-        self.insert_raw(device, queue, w, h, &img)
+        self.insert_raw(device, queue, w, h, &img, texture_filter)
     }
 
     pub fn insert_raw(
@@ -343,12 +359,13 @@ impl Textures {
         w: u32,
         h: u32,
         data: &[u8],
+        texture_filter: TextureFilter,
     ) -> TextureId {
         let texture = GpuTexture::from_bytes(
             device,
             queue,
             &self.layout,
-            &self.default_sampler,
+            self.sampler_for_texture_filter(texture_filter),
             data,
             w,
             h,
@@ -387,12 +404,25 @@ impl Textures {
         self.slots[id.index as usize].texture = Some(texture);
     }
 
-    pub fn insert_offscreen(&mut self, device: &Device, offscreen: &OffscreenTarget) -> TextureId {
+    #[inline]
+    fn sampler_for_texture_filter(&self, texture_filter: TextureFilter) -> &Sampler {
+        match texture_filter {
+            TextureFilter::Linear => &self.linear_clamp_sampler,
+            TextureFilter::Nearest => &self.nearest_clamp_sampler,
+        }
+    }
+
+    pub fn insert_offscreen(
+        &mut self,
+        device: &Device,
+        offscreen: &OffscreenTarget,
+        texture_filter: TextureFilter,
+    ) -> TextureId {
         let texture = GpuTexture::from_view(
             offscreen.view(),
             device,
             &self.layout,
-            &self.linear_clamp_sampler,
+            self.sampler_for_texture_filter(texture_filter),
         );
         self.alloc(texture)
     }

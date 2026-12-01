@@ -7,7 +7,7 @@ use egor::{
     app::{App, FrameContext, WindowEvent},
     input::{KeyCode, MouseButton},
     math::{Rect, Vec2, vec2},
-    render::{Align, Color, OffscreenTarget, Texture},
+    render::{Align, Color, OffscreenTarget, Texture, TextureFilter},
 };
 
 use crate::{animation::SpriteAnim, tilemap::EgorMap};
@@ -183,10 +183,10 @@ fn main() {
 
             if timer.frame == 0 {
                 state.map.load_tileset(gfx, include_bytes!("../assets/tiles.png"), "tiles.png");
-                state.player_tex = Some(gfx.load_texture(include_bytes!("../assets/soldier.png")));
-                state.enemy_tex = Some(gfx.load_texture(include_bytes!("../assets/zombie.png")));
+                state.player_tex = Some(gfx.load_texture(include_bytes!("../assets/soldier.png"), TextureFilter::Linear));
+                state.enemy_tex = Some(gfx.load_texture(include_bytes!("../assets/zombie.png"), TextureFilter::Linear));
                 let mut minimap = gfx.create_offscreen(200, 200);
-                state.minimap_tex = Some(gfx.offscreen_as_texture(&mut minimap));
+                state.minimap_tex = Some(gfx.offscreen_as_texture(&mut minimap, TextureFilter::Linear));
                 state.minimap = Some(minimap);
                 return;
             }

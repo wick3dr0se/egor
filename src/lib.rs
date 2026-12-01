@@ -89,7 +89,9 @@ pub mod render {
         primitives::{BorderRadii, Pivot},
         text::Align,
     };
-    pub use egor_render::{ClipRect, MemoryHints, Space, Texture, target::OffscreenTarget};
+    pub use egor_render::{
+        ClipRect, MemoryHints, Space, Texture, TextureFilter, target::OffscreenTarget,
+    };
 }
 
 #[macro_export]

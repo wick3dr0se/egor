@@ -1,5 +1,5 @@
 use egor_render::{
-    ClipRect, MemoryHints, Renderer, Space, Texture, TextureFormat,
+    ClipRect, MemoryHints, Renderer, Space, Texture, TextureFilter, TextureFormat,
     batch::{BatchKey, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
 };
@@ -228,8 +228,12 @@ impl<'a> Graphics<'a> {
     /// Use an offscreen target as a texture
     ///
     /// Released when the handle is dropped, independently of the target.
-    pub fn offscreen_as_texture(&mut self, target: &mut OffscreenTarget) -> Texture {
-        self.renderer.add_offscreen_texture(target)
+    pub fn offscreen_as_texture(
+        &mut self,
+        target: &mut OffscreenTarget,
+        texture_filter: TextureFilter,
+    ) -> Texture {
+        self.renderer.add_offscreen_texture(target, texture_filter)
     }
 
     pub(crate) fn set_physical_size(&mut self, w: u32, h: u32) {
@@ -313,14 +317,20 @@ impl<'a> Graphics<'a> {
     /// The texture is released when the returned handle is dropped, so keep it alive
     /// for as long as anything draws with it.
     /// Typically called once during initialization (when `timer.frame == 0`).
-    pub fn load_texture(&mut self, data: &[u8]) -> Texture {
-        self.renderer.add_texture(data)
+    pub fn load_texture(&mut self, data: &[u8], texture_filter: TextureFilter) -> Texture {
+        self.renderer.add_texture(data, texture_filter)
     }
     /// Load a texture from raw RGBA pixels, with no decoding
     ///
     /// Use this for an atlas slice or pixels generated at runtime.
-    pub fn load_texture_raw(&mut self, w: u32, h: u32, data: &[u8]) -> Texture {
-        self.renderer.add_texture_raw(w, h, data)
+    pub fn load_texture_raw(
+        &mut self,
+        w: u32,
+        h: u32,
+        data: &[u8],
+        texture_filter: TextureFilter,
+    ) -> Texture {
+        self.renderer.add_texture_raw(w, h, data, texture_filter)
     }
     /// Replace a texture's pixels, keeping its handle valid
     pub fn update_texture(&mut self, texture: &Texture, data: &[u8]) {
