@@ -43,7 +43,7 @@ use wgpu::{
     util::{BufferInitDescriptor, DeviceExt, new_instance_with_webgpu_detection},
 };
 
-pub use texture::{Texture, TextureId};
+pub use texture::{Texture, TextureFilter, TextureId};
 
 use crate::{
     batch::{BatchKey, GeometryBatch},
@@ -462,7 +462,7 @@ impl Renderer {
         batch.upload(&self.gpu.device, &self.gpu.queue);
 
         let texture = self.textures.get(key.texture);
-        texture.bind(r_pass, 0);
+        texture.bind(r_pass, 0, key.filter);
 
         let (pipeline, uniform_ids) = self.pipelines.resolve(key.shader);
 

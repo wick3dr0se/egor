@@ -5,7 +5,8 @@ use cosmic_text::{
     SwashImage, Weight,
 };
 use egor_render::{
-    Renderer, Space, Texture, TextureId, TextureRegion, batch::BatchKey, instance::Instance,
+    Renderer, Space, Texture, TextureFilter, TextureId, TextureRegion, batch::BatchKey,
+    instance::Instance,
 };
 use glam::{Mat2, Vec2};
 
@@ -293,6 +294,8 @@ pub struct TextBuilder<'a> {
     scale_with_zoom: bool,
     /// Draw layer, lower layers are drawn first
     layer: i16,
+    /// How the glyph atlas is sampled
+    filter: TextureFilter,
     /// Physical pixels per logical point, for rasterizing glyphs sharp
     dpi: f32,
 }
@@ -328,6 +331,7 @@ impl<'a> TextBuilder<'a> {
             camera,
             scale_with_zoom: false,
             layer: 0,
+            filter: TextureFilter::Nearest,
         }
     }
 
@@ -388,6 +392,12 @@ impl<'a> TextBuilder<'a> {
     /// Set the draw layer, lower layers are drawn first
     pub fn layer(mut self, layer: i16) -> Self {
         self.layer = layer;
+        self
+    }
+
+    /// How the glyph atlas is sampled; nearest keeps glyphs sharp, linear smooths a scaled label
+    pub fn filter(mut self, filter: TextureFilter) -> Self {
+        self.filter = filter;
         self
     }
 
@@ -474,6 +484,7 @@ impl Drop for TextBuilder<'_> {
             // glyphs are already in pixels, whatever space they came from
             space: Space::Screen,
             layer: self.layer,
+            filter: self.filter,
         };
 
         let mut buffer = self.renderer.take_buffer(Metrics::new(size, line_height));

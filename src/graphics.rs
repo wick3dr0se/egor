@@ -1,5 +1,5 @@
 use egor_render::{
-    ClipRect, MemoryHints, Renderer, Space, Texture, TextureFormat,
+    ClipRect, MemoryHints, Renderer, Space, Texture, TextureFilter, TextureFormat,
     batch::{BatchKey, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
 };
@@ -134,6 +134,7 @@ impl<'a> Graphics<'a> {
             clip: self.current_clip(),
             space: Space::World,
             layer: 0,
+            filter: TextureFilter::Nearest,
         }
     }
 

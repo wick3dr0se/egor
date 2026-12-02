@@ -83,6 +83,7 @@ impl ApplicationHandler for MinimalApp {
                                 clip: None,
                                 space: egor_render::Space::World,
                                 layer: 0,
+                                filter: egor_render::TextureFilter::Nearest,
                             },
                         );
                     }
