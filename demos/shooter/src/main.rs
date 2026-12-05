@@ -181,7 +181,7 @@ fn main() {
                 }
             }
 
-            if timer.frame == 0 {
+            if state.minimap.is_none() {
                 state.map.load_tileset(gfx, include_bytes!("../assets/tiles.png"), "tiles.png");
                 state.player_tex = Some(gfx.load_texture(include_bytes!("../assets/soldier.png")));
                 state.enemy_tex = Some(gfx.load_texture(include_bytes!("../assets/zombie.png")));

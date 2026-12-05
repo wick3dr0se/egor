@@ -16,6 +16,7 @@ struct HealthBarParams {
 fn main() {
     let mut shader_id = 0;
     let mut uniform_id = 0;
+    let mut loaded = false;
     let mut elapsed = 0.;
 
     App::new()
@@ -29,7 +30,7 @@ fn main() {
 
             let health = ((0.5 * elapsed).sin() + 1.) / 2.;
 
-            if timer.frame == 0 {
+            if !loaded {
                 let wgsl = include_str!("../shaders/health_bar.wgsl");
                 let params = HealthBarParams {
                     fill: 1.,
@@ -39,6 +40,7 @@ fn main() {
                 };
                 uniform_id = gfx.create_uniform(bytemuck::bytes_of(&params));
                 shader_id = gfx.load_shader_with_uniforms(wgsl, &[uniform_id]);
+                loaded = true;
             }
 
             let params = HealthBarParams {

@@ -48,7 +48,7 @@ fn main() {
               }| {
             let size = gfx.screen_size();
 
-            if timer.frame == 0 {
+            if ferris_tex.is_none() {
                 ferris_tex = Some(gfx.load_texture(include_bytes!("../assets/ferris_smol.png")));
                 crabs.extend((0..2).map(|_| spawn_crab(&mut rng, size)));
             }

@@ -311,7 +311,7 @@ impl<'a> Graphics<'a> {
     ///
     /// The texture is released when the returned handle is dropped, so keep it alive
     /// for as long as anything draws with it.
-    /// Typically called once during initialization (when `timer.frame == 0`).
+    /// Typically called once during initialization, not per frame.
     pub fn load_texture(&mut self, data: &[u8]) -> Texture {
         self.renderer.add_texture(data)
     }
