@@ -149,8 +149,7 @@ impl EgorMap {
     }
 
     pub fn render(&mut self, gfx: &mut Graphics) {
-        let screen = gfx.screen_size();
-        let view = gfx.camera().viewport(screen);
+        let view = gfx.camera().viewport();
         let (tw, th) = self.tiled.tile_size();
 
         for layer in &self.tiled.layers {

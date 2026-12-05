@@ -233,14 +233,13 @@ fn main() {
                 gfx.render_offscreen(minimap, |gfx| {
                     gfx.clear(Color::BLACK);
 
-                    // fit the whole map into 200px
+                    // fit the whole map into the target, whose size the camera holds
+                    let size = gfx.screen_size();
                     let (mw, mh) = state.map.dimensions();
                     let (tw, th) = state.map.tile_size();
-                    gfx.camera().set_zoom(200.0 / (mw as f32 * tw).max(mh as f32 * th));
-                    gfx.camera().center(
-                        vec2(mw as f32 * tw, mh as f32 * th) * 0.5,
-                        vec2(200.0, 200.0),
-                    );
+                    gfx.camera()
+                        .set_zoom(size.x / (mw as f32 * tw).max(mh as f32 * th));
+                    gfx.camera().center(vec2(mw as f32 * tw, mh as f32 * th) * 0.5);
                     state.map.render(gfx);
 
                     for e in &state.enemies {
@@ -281,7 +280,7 @@ fn main() {
             let lead = ((cursor - screen_size * 0.5) * 0.14).clamp_length_max(80.0);
             state.look += (lead - state.look) * (1.0 - (-6.0 * timer.delta).exp());
             gfx.camera()
-                .center(state.player.rect.center() + state.look, screen_size);
+                .center(state.player.rect.center() + state.look);
             // aim with the rotation currently on screen
             gfx.camera().set_rotation(state.spin);
 

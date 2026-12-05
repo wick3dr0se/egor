@@ -62,7 +62,7 @@ pub fn main() {
         .run(move |FrameContext { gfx, timer, .. }| {
             let screen = gfx.screen_size();
             shake *= 0.88;
-            gfx.camera().center(shake, screen);
+            gfx.camera().center(shake);
 
             spawn_timer += timer.delta;
             if spawn_timer > 0.4 {

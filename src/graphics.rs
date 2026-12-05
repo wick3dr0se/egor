@@ -235,16 +235,14 @@ impl<'a> Graphics<'a> {
 
     pub(crate) fn set_physical_size(&mut self, w: u32, h: u32) {
         self.physical = (w, h);
-        self.camera
-            .set_view_size((w as f32 / self.scale, h as f32 / self.scale).into());
+        self.camera.set_view_size(self.screen_size());
         self.renderer.set_target_size(w, h);
     }
 
     /// Upload camera matrix to the GPU.
     /// Call after user drawing is complete and before the render pass
     pub(crate) fn upload_camera(&mut self) {
-        let (w, h) = self.physical;
-        let size = (w as f32 / self.scale, h as f32 / self.scale).into();
+        let size = self.screen_size();
         self.renderer
             .upload_camera_matrix(self.camera.view_proj(size).to_cols_array_2d());
         // Screen-space batches ignore the camera & map pixels directly:

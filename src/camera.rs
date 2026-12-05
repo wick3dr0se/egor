@@ -59,7 +59,8 @@ impl Camera {
         self.rotation
     }
 
-    /// Tell the camera the framebuffer size, `Graphics` does this each frame
+    /// Tell the camera the framebuffer size, `Graphics` does this each frame.
+    /// [`Self::center`] and [`Self::viewport`] read it.
     pub(crate) fn set_view_size(&mut self, size: Vec2) {
         self.view_size = size;
     }
@@ -70,8 +71,8 @@ impl Camera {
     }
 
     /// Center the camera on a position
-    pub fn center(&mut self, position: Vec2, screen_size: Vec2) {
-        self.position = position - screen_size / (2.0 * self.zoom);
+    pub fn center(&mut self, position: Vec2) {
+        self.position = position - self.view_size / (2.0 * self.zoom);
     }
 
     /// Set zoom level, clamped between 0.1 & 10.0 to avoid insanity
@@ -88,8 +89,8 @@ impl Camera {
     ///
     /// With rotation this is the bounding box of the turned view, the only part that
     /// stays axis aligned. Useful for culling or visibility checks
-    pub fn viewport(&self, screen_size: Vec2) -> Rect {
-        let size = screen_size / self.zoom;
+    pub fn viewport(&self) -> Rect {
+        let size = self.view_size / self.zoom;
         if self.rotation == 0.0 {
             return Rect::new(self.position, size);
         }
@@ -168,11 +169,25 @@ mod tests {
         let mut cam = Camera::default();
         cam.target(vec2(50.0, 50.0));
         cam.set_zoom(2.0);
+        cam.set_view_size(vec2(200.0, 100.0));
 
-        let rect = cam.viewport(vec2(200.0, 100.0));
+        let rect = cam.viewport();
         // Position is top-left corner, size is screen_size / zoom
         assert_eq!(rect.position, vec2(50.0, 50.0));
         assert!((rect.size - vec2(100.0, 50.0)).length() < 0.001); // allow for float fuzz
+    }
+
+    #[test]
+    fn center_reads_the_view_size() {
+        // the size Graphics reports is the one center uses, so a resize re-centers
+        let mut cam = Camera::default();
+        cam.set_view_size(vec2(800.0, 600.0));
+        cam.center(Vec2::ZERO);
+        assert_eq!(cam.position, vec2(-400.0, -300.0));
+
+        cam.set_view_size(vec2(400.0, 200.0));
+        cam.center(Vec2::ZERO);
+        assert_eq!(cam.position, vec2(-200.0, -100.0));
     }
 
     #[test]
@@ -221,7 +236,7 @@ mod tests {
         cam.set_view_size(vec2(800.0, 600.0));
         cam.set_rotation(std::f32::consts::FRAC_PI_4);
 
-        let rect = cam.viewport(vec2(800.0, 600.0));
+        let rect = cam.viewport();
         // a square view turned 90 degrees keeps its size, 45 degrees grows the box
         assert!(rect.size.x > 800.0 && rect.size.y > 600.0);
     }

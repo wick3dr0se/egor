@@ -323,7 +323,7 @@ fn main() {
 
             game.zoom *= 1.0 + input.mouse_scroll() * 0.1;
             gfx.camera().set_zoom(game.zoom);
-            gfx.camera().center(game.camera_target, screen_size);
+            gfx.camera().center(game.camera_target);
 
             let mouse_pos = gfx.camera().screen_to_world(input.mouse_position().into());
 
