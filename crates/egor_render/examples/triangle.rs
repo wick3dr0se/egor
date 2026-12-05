@@ -73,7 +73,11 @@ impl ApplicationHandler for MinimalApp {
                     }
 
                     {
-                        let mut r_pass = r.begin_render_pass(&mut frame.encoder, &frame.view);
+                        let mut r_pass = r.begin_render_pass(
+                            &mut frame.encoder,
+                            &frame.view,
+                            [0.0, 0.0, 0.0, 1.0],
+                        );
                         r.draw_batch(
                             &mut r_pass,
                             &mut self.batch,

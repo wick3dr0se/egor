@@ -73,6 +73,8 @@ fn main() {
             let shader = load_effect(gfx, postfx.effect);
 
             gfx.render_offscreen(&mut postfx.target, |gfx| {
+                // a target starts black, so the scene clears its own white
+                gfx.clear(Color::WHITE);
                 gfx.rect()
                     .at(center - Vec2::splat(100.0))
                     .size(Vec2::splat(200.0))

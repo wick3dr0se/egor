@@ -131,7 +131,6 @@ pub struct Renderer {
     uniforms: Uniforms,
     textures: Textures,
     freed: Rc<RefCell<Vec<TextureId>>>,
-    clear_color: Color,
 }
 
 impl Renderer {
@@ -304,7 +303,6 @@ impl Renderer {
             uniforms,
             textures,
             freed: Rc::new(RefCell::new(Vec::new())),
-            clear_color: Color::BLACK,
         }
     }
 
@@ -323,16 +321,6 @@ impl Renderer {
     /// Returns a reference to the underlying wgpu `Queue`
     pub fn queue(&self) -> &Queue {
         &self.gpu.queue
-    }
-
-    /// Sets the clear color for future render passes
-    pub fn set_clear_color(&mut self, color: [f64; 4]) {
-        self.clear_color = Color {
-            r: color[0],
-            g: color[1],
-            b: color[2],
-            a: color[3],
-        };
     }
 
     /// Begins a frame with the given render target
@@ -423,12 +411,15 @@ impl Renderer {
         pixels
     }
 
-    /// Begins a render pass with the given encoder and target view.
-    /// Clears the view (set by [`Self::set_clear_color`])
+    /// Begins a render pass with the given encoder, target view and clear color.
+    ///
+    /// The color travels with the pass, so an offscreen target and the window each
+    /// clear to their own color.
     pub fn begin_render_pass<'a>(
         &'a self,
         encoder: &'a mut CommandEncoder,
         view: &'a TextureView,
+        clear: [f64; 4],
     ) -> RenderPass<'a> {
         encoder.begin_render_pass(&RenderPassDescriptor {
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -436,7 +427,12 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
-                    load: LoadOp::Clear(self.clear_color),
+                    load: LoadOp::Clear(Color {
+                        r: clear[0],
+                        g: clear[1],
+                        b: clear[2],
+                        a: clear[3],
+                    }),
                     store: StoreOp::Store,
                 },
             })],

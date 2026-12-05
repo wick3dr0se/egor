@@ -79,6 +79,7 @@ pub struct Graphics<'a> {
     scale: f32,
     current_shader: Option<usize>,
     clip: Option<Rect>,
+    pub(crate) clear_color: [f64; 4],
 }
 
 impl<'a> Graphics<'a> {
@@ -105,6 +106,7 @@ impl<'a> Graphics<'a> {
             scale,
             current_shader: None,
             clip: None,
+            clear_color: [0.0, 0.0, 0.0, 1.0],
         }
     }
 
@@ -174,7 +176,7 @@ impl<'a> Graphics<'a> {
 
         let mut offscreen_batch = BatchList::new(max_verts, max_indices);
 
-        {
+        let clear = {
             let mut offscreen_camera = Camera::default();
             offscreen_camera.set_view_size((w as f32, h as f32).into());
 
@@ -188,6 +190,7 @@ impl<'a> Graphics<'a> {
                 scale: 1.0,
                 current_shader: None,
                 clip: None,
+                clear_color: [0.0, 0.0, 0.0, 1.0],
             };
 
             // The offscreen pass has its own target dimensions; scissor resets use them
@@ -195,7 +198,8 @@ impl<'a> Graphics<'a> {
 
             render_fn(&mut offscreen_gfx);
             offscreen_gfx.upload_camera();
-        }
+            offscreen_gfx.clear_color
+        };
 
         // glyphs queued in the closure go up in one upload before the pass
         self.text_system.flush(self.renderer);
@@ -208,9 +212,9 @@ impl<'a> Graphics<'a> {
             .create_command_encoder(&Default::default());
 
         {
-            let mut r_pass = self
-                .renderer
-                .begin_render_pass(&mut encoder, target.render_view());
+            let mut r_pass =
+                self.renderer
+                    .begin_render_pass(&mut encoder, target.render_view(), clear);
 
             for (key, batch) in &mut geometry {
                 self.renderer.draw_batch(&mut r_pass, batch, *key);
@@ -254,7 +258,7 @@ impl<'a> Graphics<'a> {
 
     /// Clear the screen to a color
     pub fn clear(&mut self, color: Color) {
-        self.renderer.set_clear_color(color.into());
+        self.clear_color = color.into();
     }
     /// Current surface size in logical points
     pub fn screen_size(&self) -> Vec2 {
@@ -459,6 +463,19 @@ mod tests {
         ] {
             white(&pixels, x, y);
         }
+    }
+
+    #[test]
+    fn offscreen_clear_does_not_reach_the_main_pass() {
+        if !has_adapter() {
+            return;
+        }
+        // a target cleared inside its own pass; the frame itself is never cleared
+        let pixels = render_image(W, H, |gfx| {
+            let mut target = gfx.create_offscreen(32, 32);
+            gfx.render_offscreen(&mut target, |gfx| gfx.clear(Color::RED));
+        });
+        assert_near(pixel(&pixels, W / 2, H / 2), [0, 0, 0]);
     }
 
     #[test]

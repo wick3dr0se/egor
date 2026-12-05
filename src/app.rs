@@ -364,12 +364,13 @@ impl AppHandler<Renderer> for App {
         }
 
         ctx.gfx.upload_camera();
+        let clear = ctx.gfx.clear_color;
 
         // glyphs queued this frame go up in one upload before the pass
         text_system.flush(renderer);
 
         {
-            let mut r_pass = renderer.begin_render_pass(&mut frame.encoder, &frame.view);
+            let mut r_pass = renderer.begin_render_pass(&mut frame.encoder, &frame.view, clear);
 
             // Lower layers first; the key only decides what can be merged.
             self.batches.sort_layers();
