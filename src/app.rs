@@ -60,8 +60,6 @@ pub struct FrameContext<'a> {
     pub gfx: Graphics<'a>,
     pub input: &'a Input,
     pub timer: &'a FrameTimer,
-    /// Physical pixels per logical point, from the window
-    pub scale_factor: f32,
     #[cfg(feature = "ui")]
     /// egui context for this frame
     ///
@@ -352,7 +350,6 @@ impl AppHandler<Renderer> for App {
             ),
             input,
             timer,
-            scale_factor: scale,
             #[cfg(feature = "ui")]
             egui_ctx,
         };
