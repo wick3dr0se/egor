@@ -238,8 +238,8 @@ fn main() {
                     let (mw, mh) = state.map.dimensions();
                     let (tw, th) = state.map.tile_size();
                     gfx.camera()
-                        .set_zoom(size.x / (mw as f32 * tw).max(mh as f32 * th));
-                    gfx.camera().center(vec2(mw as f32 * tw, mh as f32 * th) * 0.5);
+                        .set_zoom(size.x / (mw as f32 * tw).max(mh as f32 * th))
+                        .center(vec2(mw as f32 * tw, mh as f32 * th) * 0.5);
                     state.map.render(gfx);
 
                     for e in &state.enemies {
@@ -274,15 +274,15 @@ fn main() {
             state.player.rect = Rect::new(center - Vec2::splat(half), Vec2::splat(PLAYER_SIZE));
 
             let cursor: Vec2 = input.mouse_position().into();
-            gfx.camera().set_zoom(1.6);
 
             // shift the camera toward the cursor for a look ahead
             let lead = ((cursor - screen_size * 0.5) * 0.14).clamp_length_max(80.0);
             state.look += (lead - state.look) * (1.0 - (-6.0 * timer.delta).exp());
-            gfx.camera()
-                .center(state.player.rect.center() + state.look);
             // aim with the rotation currently on screen
-            gfx.camera().set_rotation(state.spin);
+            gfx.camera()
+                .set_zoom(1.6)
+                .center(state.player.rect.center() + state.look)
+                .set_rotation(state.spin);
 
             // cursor to world, with the rotation applied
             let aim = gfx.camera().screen_to_world(cursor);

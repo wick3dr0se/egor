@@ -50,8 +50,9 @@ impl Camera {
     }
 
     /// Set the view rotation in radians, around the view center
-    pub fn set_rotation(&mut self, radians: f32) {
+    pub fn set_rotation(&mut self, radians: f32) -> &mut Self {
         self.rotation = radians;
+        self
     }
 
     /// Current view rotation in radians
@@ -66,18 +67,27 @@ impl Camera {
     }
 
     /// Set the camera's position (top-left corner of view)
-    pub fn target(&mut self, position: Vec2) {
+    ///
+    /// Corner placement does not survive a zoom, so call it after [`Self::set_zoom`]
+    pub fn target(&mut self, position: Vec2) -> &mut Self {
         self.position = position;
+        self
     }
 
     /// Center the camera on a position
-    pub fn center(&mut self, position: Vec2) {
+    pub fn center(&mut self, position: Vec2) -> &mut Self {
         self.position = position - self.view_size / (2.0 * self.zoom);
+        self
     }
 
     /// Set zoom level, clamped between 0.1 & 10.0 to avoid insanity
-    pub fn set_zoom(&mut self, zoom: f32) {
+    ///
+    /// Keeps the view center in place, so it chains with [`Self::center`] in either order
+    pub fn set_zoom(&mut self, zoom: f32) -> &mut Self {
+        let center = self.position + self.view_half();
         self.zoom = zoom.clamp(0.1, 10.0);
+        self.position = center - self.view_half();
+        self
     }
 
     /// Current zoom level
@@ -188,6 +198,21 @@ mod tests {
         cam.set_view_size(vec2(400.0, 200.0));
         cam.center(Vec2::ZERO);
         assert_eq!(cam.position, vec2(-200.0, -100.0));
+    }
+
+    #[test]
+    fn zoom_and_center_chain_in_either_order() {
+        // both hold the view center, so neither order moves the point being looked at
+        let mut zoomed_first = Camera::default();
+        zoomed_first.set_view_size(vec2(800.0, 600.0));
+        zoomed_first.set_zoom(2.0).center(vec2(100.0, 50.0));
+
+        let mut centered_first = Camera::default();
+        centered_first.set_view_size(vec2(800.0, 600.0));
+        centered_first.center(vec2(100.0, 50.0)).set_zoom(2.0);
+
+        assert_eq!(zoomed_first.position, vec2(-100.0, -100.0));
+        assert_eq!(centered_first.position, zoomed_first.position);
     }
 
     #[test]
