@@ -326,6 +326,9 @@ impl Renderer {
     /// Begins a frame with the given render target
     pub fn begin_frame(&mut self, target: &mut dyn RenderTarget) -> Option<Frame> {
         let (view, presentable) = target.acquire(&self.gpu.device)?;
+        // scissor resets read this, so a raw consumer should not have to tell us
+        let (w, h) = target.size();
+        self.set_target_size(w, h);
         let encoder = self.gpu.device.create_command_encoder(&Default::default());
         Some(Frame {
             view,
