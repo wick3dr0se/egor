@@ -13,7 +13,7 @@ pub trait RenderTarget {
     fn format(&self) -> TextureFormat;
     fn size(&self) -> (u32, u32);
     /// Returns the view and optionally something that must be presented (swapchain)
-    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)>;
+    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Presentable)>;
 }
 
 /// Renders to the window's backbuffer (swapchain)
@@ -48,11 +48,11 @@ impl RenderTarget for Backbuffer {
         (self.config.width, self.config.height)
     }
 
-    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)> {
+    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Presentable)> {
         match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => {
                 let view = surface_texture.texture.create_view(&Default::default());
-                Some((view, Some(Box::new(surface_texture))))
+                Some((view, Presentable::Surface(surface_texture)))
             }
             // usable, but wgpu wants a reconfigure, so skip this frame instead
             CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -232,8 +232,8 @@ impl RenderTarget for OffscreenTarget {
         self.size()
     }
 
-    fn acquire(&mut self, _: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)> {
+    fn acquire(&mut self, _: &Device) -> Option<(TextureView, Presentable)> {
         // no presentation needed for offscreen targets
-        Some((self.render_view.clone(), None))
+        Some((self.render_view.clone(), Presentable::Offscreen))
     }
 }

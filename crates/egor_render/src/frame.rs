@@ -1,27 +1,31 @@
 use wgpu::{CommandEncoder, Queue, SurfaceTexture, TextureView};
 
-/// Trait for presenting rendered frames
-pub trait Presentable {
-    fn present(self: Box<Self>, queue: &Queue);
+/// What happens to a frame once it is submitted
+pub enum Presentable {
+    /// Hand the swapchain texture back, which is what puts it on screen
+    Surface(SurfaceTexture),
+    /// Nothing, the result is sampled rather than shown
+    Offscreen,
 }
 
-impl Presentable for SurfaceTexture {
-    fn present(self: Box<Self>, queue: &Queue) {
-        queue.present(*self);
+impl Presentable {
+    fn present(self, queue: &Queue) {
+        match self {
+            Self::Surface(texture) => queue.present(texture),
+            Self::Offscreen => (),
+        }
     }
 }
 
 pub struct Frame {
     pub view: TextureView,
     pub encoder: CommandEncoder,
-    pub(crate) presentable: Option<Box<dyn Presentable>>,
+    pub(crate) presentable: Presentable,
 }
 
 impl Frame {
     pub(crate) fn finish(self, queue: &Queue) {
         queue.submit(Some(self.encoder.finish()));
-        if let Some(p) = self.presentable {
-            p.present(queue);
-        }
+        self.presentable.present(queue);
     }
 }
