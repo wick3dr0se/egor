@@ -10,7 +10,7 @@ use std::fs;
 fn load_effect(gfx: &mut Graphics, effect: &str) -> usize {
     let common = fs::read_to_string("shaders/common.wgsl").unwrap();
     let fragment = fs::read_to_string(format!("shaders/{effect}.wgsl")).unwrap();
-    gfx.load_shader(&(common + &fragment))
+    gfx.load_shader(&(common + &fragment), &[])
 }
 
 struct PostFx {

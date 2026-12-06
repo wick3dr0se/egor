@@ -592,17 +592,7 @@ impl Renderer {
         self.uniforms.write(&self.gpu.queue, id, data);
     }
 
-    /// Creates a custom shader pipeline from WGSL source code
-    /// Returns the pipeline index for use in draw calls
-    pub fn add_shader(&mut self, wgsl_source: &str) -> usize {
-        self.pipelines
-            .add_custom(&self.gpu.device, self.surface_format, wgsl_source, &[], &[])
-    }
-
-    /// Creates a custom shader pipeline with associated uniform buffers
-    ///
-    /// `uniform_ids` specify which renderer uniform buffers should be bound
-    /// after the built-in texture and camera bind groups when this shader is used
+    /// Creates a custom shader pipeline, binding the given uniform buffers
     ///
     /// Returns the pipeline index for use in draw calls
     pub fn add_shader_with_uniforms(&mut self, wgsl_source: &str, uniform_ids: &[usize]) -> usize {

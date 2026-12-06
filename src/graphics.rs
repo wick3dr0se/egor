@@ -334,9 +334,13 @@ impl<'a> Graphics<'a> {
         self.renderer.update_texture_raw(texture.id(), w, h, data);
     }
 
-    /// Load a custom shader from WGSL source code
-    pub fn load_shader(&mut self, wgsl_source: &str) -> usize {
-        self.renderer.add_shader(wgsl_source)
+    /// Load a custom shader, binding the given uniform buffers when it draws
+    ///
+    /// Uniforms are bound after the built-in texture and camera bind groups, in the order given.
+    /// Pass an empty slice for a shader that takes none.
+    pub fn load_shader(&mut self, wgsl_source: &str, uniform_ids: &[usize]) -> usize {
+        self.renderer
+            .add_shader_with_uniforms(wgsl_source, uniform_ids)
     }
 
     /// Create a uniform buffer from raw bytes, returns a uniform id
@@ -347,12 +351,6 @@ impl<'a> Graphics<'a> {
     /// Update an existing uniform buffer with raw bytes
     pub fn update_uniform(&mut self, id: usize, data: &[u8]) {
         self.renderer.update_uniform(id, data);
-    }
-
-    /// Load a custom shader with associated uniform buffers
-    pub fn load_shader_with_uniforms(&mut self, wgsl_source: &str, uniform_ids: &[usize]) -> usize {
-        self.renderer
-            .add_shader_with_uniforms(wgsl_source, uniform_ids)
     }
 
     /// Execute drawing commands with a custom shader

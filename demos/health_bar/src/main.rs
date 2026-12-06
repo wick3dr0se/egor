@@ -39,7 +39,7 @@ fn main() {
                     high_color: [0., 1., 0.],
                 };
                 uniform_id = gfx.create_uniform(bytemuck::bytes_of(&params));
-                shader_id = gfx.load_shader_with_uniforms(wgsl, &[uniform_id]);
+                shader_id = gfx.load_shader(wgsl, &[uniform_id]);
                 loaded = true;
             }
 
