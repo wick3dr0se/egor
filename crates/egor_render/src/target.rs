@@ -4,6 +4,7 @@ use wgpu::{
     TextureFormat, TextureUsages, TextureView, WindowHandle,
 };
 
+use crate::batch::GeometryBatch;
 use crate::frame::Presentable;
 
 /// Trait for render targets (backbuffers, offscreen textures, etc.)
@@ -99,6 +100,11 @@ pub struct OffscreenTarget {
     format: TextureFormat,
     width: u32,
     height: u32,
+    /// Geometry from the last pass, kept so the next one reuses its allocations and
+    /// buffers instead of building them again
+    spare: Vec<GeometryBatch>,
+    /// Limits the spare geometry was built with, since a batch caps itself at them
+    spare_limits: (usize, usize),
 }
 
 impl OffscreenTarget {
@@ -144,7 +150,36 @@ impl OffscreenTarget {
             format,
             width,
             height,
+            spare: Vec::new(),
+            spare_limits: (0, 0),
         }
+    }
+
+    /// Geometry kept from the last pass, for a caller drawing with these limits
+    pub fn take_spare_batches(
+        &mut self,
+        max_vertices: usize,
+        max_indices: usize,
+    ) -> Vec<GeometryBatch> {
+        if self.spare_limits == (max_vertices, max_indices) {
+            std::mem::take(&mut self.spare)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Keeps geometry for the next pass, cleared but still holding its buffers
+    pub fn keep_spare_batches(
+        &mut self,
+        mut batches: Vec<GeometryBatch>,
+        max_vertices: usize,
+        max_indices: usize,
+    ) {
+        for batch in &mut batches {
+            batch.clear();
+        }
+        self.spare = batches;
+        self.spare_limits = (max_vertices, max_indices);
     }
 
     /// The attachment that draws land in, before the sample copy

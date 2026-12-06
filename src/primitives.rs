@@ -31,6 +31,9 @@ struct BatchEntry {
 
 pub struct BatchList {
     batches: Vec<BatchEntry>,
+    /// Cleared geometries kept for the next frame, so their allocations and GPU
+    /// buffers are reused instead of rebuilt
+    spare: Vec<GeometryBatch>,
     max_vertices: usize,
     max_indices: usize,
 }
@@ -48,16 +51,32 @@ impl BatchList {
     pub(crate) fn new(max_vertices: usize, max_indices: usize) -> Self {
         Self {
             batches: Vec::new(),
+            spare: Vec::new(),
             max_vertices,
             max_indices,
         }
     }
 
-    fn new_entry(&self, key: BatchKey) -> BatchEntry {
-        BatchEntry {
-            key,
-            geometry: GeometryBatch::new(self.max_vertices, self.max_indices),
+    /// A list that reuses these geometries before allocating new ones
+    pub(crate) fn with_spare(
+        spare: Vec<GeometryBatch>,
+        max_vertices: usize,
+        max_indices: usize,
+    ) -> Self {
+        Self {
+            batches: Vec::new(),
+            spare,
+            max_vertices,
+            max_indices,
         }
+    }
+
+    fn new_entry(&mut self, key: BatchKey) -> BatchEntry {
+        let geometry = self
+            .spare
+            .pop()
+            .unwrap_or_else(|| GeometryBatch::new(self.max_vertices, self.max_indices));
+        BatchEntry { key, geometry }
     }
 
     /// Allocates space for vertices & indices in the current batch if it matches
@@ -82,7 +101,8 @@ impl BatchList {
                 .try_allocate(vert_count, idx_count);
         }
 
-        self.batches.push(self.new_entry(key));
+        let entry = self.new_entry(key);
+        self.batches.push(entry);
         self.batches
             .last_mut()
             .unwrap()
@@ -105,8 +125,10 @@ impl BatchList {
         self.batches.push(entry);
     }
 
-    /// Moves all batch entries out, consuming their geometry.
-    /// Used for ephemeral paths (offscreen rendering) where batch reuse isn't needed
+    /// Moves all batch entries out, consuming their geometry
+    ///
+    /// The caller owns the geometry after this, so an offscreen pass hands it back with
+    /// [`Self::into_spares`] instead of dropping it
     pub(crate) fn take(&mut self) -> Vec<FlushedBatch> {
         let mut batches: Vec<FlushedBatch> = std::mem::take(&mut self.batches)
             .into_iter()
@@ -114,6 +136,14 @@ impl BatchList {
             .collect();
         batches.sort_by_key(|(key, _)| key.layer);
         batches
+    }
+
+    /// Collects a flushed pass with anything still pooled, for a caller that keeps the
+    /// geometry alive between passes
+    pub(crate) fn into_spares(self, flushed: Vec<FlushedBatch>) -> Vec<GeometryBatch> {
+        let mut spares = self.spare;
+        spares.extend(flushed.into_iter().map(|(_, batch)| batch));
+        spares
     }
 
     /// Iterates over active batch entries for drawing.
@@ -127,9 +157,14 @@ impl BatchList {
         self.batches.iter_mut().map(|e| (e.key, &mut e.geometry))
     }
 
-    /// Clears all batches, dropping their geometry. Called at the end of each frame
+    /// Empties the draw list, keeping each geometry's capacity and buffers for the next
+    /// frame. Called at the end of each frame
     pub(crate) fn reset(&mut self) {
-        self.batches.clear();
+        for entry in self.batches.drain(..) {
+            let mut geometry = entry.geometry;
+            geometry.clear();
+            self.spare.push(geometry);
+        }
     }
 }
 
@@ -701,5 +736,44 @@ impl Drop for PathBuilder<'_> {
                 *idx = base + geometry.indices[i];
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain_key() -> BatchKey {
+        BatchKey {
+            texture: None,
+            shader: None,
+            clip: None,
+            space: Space::World,
+            layer: 0,
+            filter: TextureFilter::default(),
+        }
+    }
+
+    #[test]
+    fn reset_pools_the_geometry_and_the_next_frame_starts_empty() {
+        let mut list = BatchList::default();
+        for _ in 0..3 {
+            list.allocate(4, 6, plain_key()).unwrap();
+        }
+
+        list.reset();
+
+        assert_eq!(list.batches.len(), 0);
+        assert_eq!(
+            list.spare.len(),
+            1,
+            "the geometry was dropped instead of pooled"
+        );
+
+        // the pooled geometry is handed back, and it must not remember the last frame
+        let (verts, indices, base) = list.allocate(4, 6, plain_key()).unwrap();
+        assert_eq!(base, 0, "vertices leaked across reset");
+        assert_eq!(verts.len(), 4);
+        assert_eq!(indices.len(), 6);
     }
 }

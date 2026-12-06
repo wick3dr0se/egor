@@ -174,7 +174,12 @@ impl<'a> Graphics<'a> {
         let (w, h) = target.size();
         let format = target.format();
 
-        let mut offscreen_batch = BatchList::new(max_verts, max_indices);
+        // the target hands back last pass's geometry, so this one reuses its allocations
+        let mut offscreen_batch = BatchList::with_spare(
+            target.take_spare_batches(max_verts, max_indices),
+            max_verts,
+            max_indices,
+        );
 
         let clear = {
             let mut offscreen_camera = Camera::default();
@@ -224,6 +229,9 @@ impl<'a> Graphics<'a> {
         target.copy_to_sample(&mut encoder);
 
         let _ = self.renderer.queue().submit(Some(encoder.finish()));
+
+        let spares = offscreen_batch.into_spares(geometry);
+        target.keep_spare_batches(spares, max_verts, max_indices);
 
         // Restore the main target size for the remainder of the frame
         let (mw, mh) = self.physical;
@@ -474,6 +482,59 @@ mod tests {
             gfx.render_offscreen(&mut target, |gfx| gfx.clear(Color::RED));
         });
         assert_near(pixel(&pixels, W / 2, H / 2), [0, 0, 0]);
+    }
+
+    #[test]
+    fn offscreen_geometry_does_not_leak_into_the_next_pass() {
+        if !has_adapter() {
+            return;
+        }
+        // the second pass clears and draws one centred rect; the first pass's rect in
+        // the corner must not come back with the reused geometry
+        let pixels = render_image(W, H, |gfx| {
+            let mut target = gfx.create_offscreen(64, 64);
+            let quad = |gfx: &mut Graphics, at: Vec2| {
+                gfx.rect()
+                    .screen()
+                    .at(at)
+                    .size(Vec2::splat(16.0))
+                    .color(Color::RED);
+            };
+            gfx.render_offscreen(&mut target, |gfx| {
+                gfx.clear(Color::BLACK);
+                quad(gfx, Vec2::new(8.0, 8.0));
+            });
+            gfx.render_offscreen(&mut target, |gfx| {
+                gfx.clear(Color::BLACK);
+                quad(gfx, Vec2::new(24.0, 24.0));
+            });
+            let texture = gfx.offscreen_as_texture(&mut target);
+            gfx.rect()
+                .screen()
+                .at(Vec2::ZERO)
+                .size(Vec2::splat(64.0))
+                .texture(&texture)
+                .color(Color::WHITE);
+
+            let kept = target.take_spare_batches(
+                GeometryBatch::DEFAULT_MAX_VERTICES,
+                GeometryBatch::DEFAULT_MAX_INDICES,
+            );
+            assert_eq!(kept.len(), 1, "the pass did not keep its geometry");
+        });
+        assert!(
+            pixel(&pixels, 32, 32)[0] > 128,
+            "the second pass drew nothing"
+        );
+        // both corners, so a flipped sample cannot hide a leaked rect
+        assert!(
+            pixel(&pixels, 16, 16)[0] < 64,
+            "the first pass leaked into the second"
+        );
+        assert!(
+            pixel(&pixels, 48, 48)[0] < 64,
+            "the first pass leaked into the second"
+        );
     }
 
     #[test]

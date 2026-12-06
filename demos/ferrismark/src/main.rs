@@ -73,9 +73,8 @@ fn main() {
             gfx.text(&format!("Crabs: {}", crabs.len()))
                 .at(vec2(10.0, 10.0))
                 .color(Color::WHITE);
-            gfx.text(&format!("FPS: {}", timer.fps))
-                .at(vec2(10.0, 28.0))
-                .color(Color::WHITE);
+            let fps = format!("FPS: {} ({:.2} ms)", timer.fps, timer.delta * 1000.0);
+            gfx.text(&fps).at(vec2(10.0, 28.0)).color(Color::WHITE);
         },
     );
 }
