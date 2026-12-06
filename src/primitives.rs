@@ -29,7 +29,7 @@ struct BatchEntry {
     geometry: GeometryBatch,
 }
 
-pub struct BatchList {
+pub(crate) struct BatchList {
     batches: Vec<BatchEntry>,
     /// Cleared geometries kept for the next frame, so their allocations and GPU
     /// buffers are reused instead of rebuilt
@@ -337,8 +337,8 @@ impl<'a> PolygonBuilder<'a> {
         }
     }
     /// Sets the world-space position of the polygon
-    pub fn at(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    pub fn at(mut self, pos: impl Into<Vec2>) -> Self {
+        self.position = pos.into();
         self
     }
     /// Sets rotation in radians around the polygon's origin (default center)
@@ -441,8 +441,8 @@ impl<'a> PolylineBuilder<'a> {
         }
     }
     /// Sets the world-space position of the polyline
-    pub fn at(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    pub fn at(mut self, pos: impl Into<Vec2>) -> Self {
+        self.position = pos.into();
         self
     }
     /// Sets rotation in radians around the polyline origin
@@ -586,8 +586,8 @@ impl<'a> PathBuilder<'a> {
     }
 
     /// Sets the world-space translation of the path
-    pub fn at(mut self, pos: Vec2) -> Self {
-        self.position = pos;
+    pub fn at(mut self, pos: impl Into<Vec2>) -> Self {
+        self.position = pos.into();
         self
     }
     /// Sets rotation in radians around the local origin (0,0)

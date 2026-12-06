@@ -192,7 +192,7 @@ impl GlyphAtlas {
 }
 
 /// Shapes text & turns it into glyph quads in the caller's batch
-pub struct TextSystem {
+pub(crate) struct TextSystem {
     font_system: FontSystem,
     swash_cache: SwashCache,
     atlas: GlyphAtlas,

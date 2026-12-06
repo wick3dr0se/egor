@@ -163,6 +163,11 @@ impl OffscreenTarget {
         }
     }
 
+    /// The target's size in physical pixels, fixed when it was created
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
     /// Sample what was drawn with `.texture(target.texture())`
     pub fn texture(&self) -> &Texture {
         &self.texture
@@ -224,7 +229,7 @@ impl RenderTarget for OffscreenTarget {
     }
 
     fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
+        self.size()
     }
 
     fn acquire(&mut self, _: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)> {

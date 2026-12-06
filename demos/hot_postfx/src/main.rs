@@ -15,7 +15,6 @@ fn load_effect(gfx: &mut Graphics, effect: &str) -> usize {
 
 struct PostFx {
     target: OffscreenTarget,
-    size: Vec2,
     effect: &'static str,
 }
 
@@ -27,7 +26,6 @@ fn new_postfx(gfx: &mut Graphics) -> PostFx {
     let size = gfx.screen_size();
     PostFx {
         target: gfx.create_offscreen(size.x as u32, size.y as u32),
-        size,
         // HOT RELOAD: edit this and the state rebuilds, swapping the effect live.
         // Try: vignette, crt, pixelate
         effect: "pixelate",
@@ -56,9 +54,8 @@ fn main() {
             let size = gfx.screen_size();
             let center = size * 0.5;
 
-            if postfx.size != size {
+            if postfx.target.size() != (size.x as u32, size.y as u32) {
                 postfx.target = gfx.create_offscreen(size.x as u32, size.y as u32);
-                postfx.size = size;
             }
 
             // the shader comes off disk every frame, so editing the wgsl is live too
