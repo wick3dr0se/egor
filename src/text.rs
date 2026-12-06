@@ -264,13 +264,13 @@ pub enum Align {
 /// ```ignore
 /// gfx.text("Hello World").at((100.0, 50.0)).size(24.0).color(Color::WHITE);
 /// ```
-pub struct TextBuilder<'a> {
+pub struct TextBuilder<'a, 't> {
     /// Reference to the renderer that will draw this text
     renderer: &'a mut TextSystem,
     /// Batch the glyphs are queued into, in draw order with everything else
     batch: &'a mut BatchList,
     /// The string content to render
-    text: String,
+    text: &'t str,
     /// Top-left anchor position; may be offset by alignment
     position: Vec2,
     /// Optional bounding rectangle for alignment (origin, size)
@@ -280,7 +280,7 @@ pub struct TextBuilder<'a> {
     size: f32,
     color: Color,
     /// Font family name used for matching
-    family: String,
+    family: &'t str,
     weight: Weight,
     style: Style,
     align: Align,
@@ -300,14 +300,14 @@ pub struct TextBuilder<'a> {
     dpi: f32,
 }
 
-impl<'a> TextBuilder<'a> {
+impl<'a, 't> TextBuilder<'a, 't> {
     /// Create a new text builder that will push text to the renderer
     ///
     /// A default font family is selected automatically. Use [`Self::font`] to override it
     pub(crate) fn new(
         renderer: &'a mut TextSystem,
         batch: &'a mut BatchList,
-        text: String,
+        text: &'t str,
         camera: Camera,
         clip: Option<Rect>,
         dpi: f32,
@@ -322,7 +322,7 @@ impl<'a> TextBuilder<'a> {
             line_height: None,
             dpi,
             color: Color::BLACK,
-            family: "Inter".into(),
+            family: "Inter",
             weight: Weight::NORMAL,
             style: Style::Normal,
             align: Align::TopLeft,
@@ -339,7 +339,7 @@ impl<'a> TextBuilder<'a> {
     ///
     /// The family must match a font that has been loaded into the renderer.
     /// If the family cannot be found, a fallback font will be used (Inter)
-    pub fn font(mut self, family: String) -> Self {
+    pub fn font(mut self, family: &'t str) -> Self {
         self.family = family;
         self
     }
@@ -442,7 +442,7 @@ impl<'a> TextBuilder<'a> {
     }
 }
 
-impl Drop for TextBuilder<'_> {
+impl Drop for TextBuilder<'_, '_> {
     fn drop(&mut self) {
         // glyphs are laid out in pixels, so world text is projected here
         let scale = match (self.space, self.scale_with_zoom) {
@@ -490,9 +490,9 @@ impl Drop for TextBuilder<'_> {
         let mut buffer = self.renderer.take_buffer(Metrics::new(size, line_height));
         buffer.set_text(
             &mut self.renderer.font_system,
-            &self.text,
+            self.text,
             &Attrs::new()
-                .family(Family::Name(&self.family))
+                .family(Family::Name(self.family))
                 .color(self.color.into())
                 .weight(self.weight)
                 .style(self.style),
