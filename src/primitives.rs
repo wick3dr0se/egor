@@ -251,11 +251,10 @@ impl<'a> RectangleBuilder<'a> {
         self.rotation = angle + std::f32::consts::FRAC_PI_2;
         self
     }
-    /// Sets the texture ID for the rectangle
-    /// Draw with this texture, or the default white one for `None`
+    /// The texture this draw samples, or solid white without one
     ///
-    /// Takes a `&Texture` or an `Option<&Texture>`, so an optional texture can be
-    /// passed straight through without unwrapping.
+    /// Takes a `&Texture` or an `Option<&Texture>`, so an optional texture passes
+    /// straight through; an offscreen target's `texture()` is one of these
     pub fn texture(mut self, texture: impl Into<Option<&'a Texture>>) -> Self {
         self.key.texture = texture.into().map(Texture::id);
         self

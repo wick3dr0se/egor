@@ -31,8 +31,6 @@ impl From<MemoryHints> for wgpu::MemoryHints {
     }
 }
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use wgpu::{
     Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor,
     BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, Color, CommandEncoder, CommandEncoderDescriptor,
@@ -130,7 +128,6 @@ pub struct Renderer {
     surface_format: TextureFormat,
     uniforms: Uniforms,
     textures: Textures,
-    freed: Rc<RefCell<Vec<TextureId>>>,
 }
 
 impl Renderer {
@@ -302,7 +299,6 @@ impl Renderer {
             surface_format,
             uniforms,
             textures,
-            freed: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -343,10 +339,7 @@ impl Renderer {
 
         // drops land after the submit, so a texture used by this frame's batches is
         // only released once they have been drawn
-        let freed: Vec<TextureId> = self.freed.borrow_mut().drain(..).collect();
-        for id in freed {
-            self.textures.free(id);
-        }
+        self.textures.free_pending();
     }
 
     /// Copies an offscreen target back as RGBA8 rows, top row first
@@ -534,18 +527,12 @@ impl Renderer {
 
     /// Create an offscreen render target
     pub fn create_offscreen_target(
-        &self,
+        &mut self,
         width: u32,
         height: u32,
         format: TextureFormat,
     ) -> OffscreenTarget {
-        OffscreenTarget::new(&self.gpu.device, width, height, format)
-    }
-
-    /// Adds an offscreen target texture, freed when the handle drops
-    pub fn add_offscreen_texture(&mut self, offscreen: &mut OffscreenTarget) -> Texture {
-        let id = self.textures.insert_offscreen(&self.gpu.device, offscreen);
-        Texture::new(id, &self.freed)
+        OffscreenTarget::new(&self.gpu.device, &mut self.textures, width, height, format)
     }
 
     /// Adds a new texture from image bytes, freed when the handle drops
@@ -553,7 +540,7 @@ impl Renderer {
         let id = self
             .textures
             .insert(&self.gpu.device, &self.gpu.queue, data);
-        Texture::new(id, &self.freed)
+        self.textures.handle(id)
     }
 
     /// Adds a texture from raw RGBA bytes, freed when the handle drops
@@ -561,7 +548,7 @@ impl Renderer {
         let id = self
             .textures
             .insert_raw(&self.gpu.device, &self.gpu.queue, w, h, data);
-        Texture::new(id, &self.freed)
+        self.textures.handle(id)
     }
 
     /// Write a region of an existing texture, rows packed

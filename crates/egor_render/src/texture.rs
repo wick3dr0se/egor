@@ -10,7 +10,7 @@ use wgpu::{
     TextureView, TextureViewDimension,
 };
 
-use crate::{TextureRegion, target::OffscreenTarget};
+use crate::TextureRegion;
 
 /// How a texture is sampled when a texel does not land on a pixel centre
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -285,6 +285,8 @@ pub(crate) struct Textures {
     default_texture: GpuTexture,
     slots: Vec<Slot>,
     free: Vec<u32>,
+    /// Entries whose handles were dropped, freed once this frame's draws are submitted
+    pending: Rc<RefCell<Vec<TextureId>>>,
 }
 
 impl Textures {
@@ -321,6 +323,22 @@ impl Textures {
             default_texture,
             slots: Vec::new(),
             free: Vec::new(),
+            pending: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    /// A handle to the entry, which queues the id for freeing when it drops
+    pub fn handle(&self, id: TextureId) -> Texture {
+        Texture::new(id, &self.pending)
+    }
+
+    /// Frees every entry a dropped handle queued
+    ///
+    /// Called after the frame is submitted, so a batch drawn in it still resolves
+    pub fn free_pending(&mut self) {
+        let pending: Vec<TextureId> = self.pending.borrow_mut().drain(..).collect();
+        for id in pending {
+            self.free(id);
         }
     }
 
@@ -419,8 +437,8 @@ impl Textures {
         self.slots[id.index as usize].texture = Some(texture);
     }
 
-    pub fn insert_offscreen(&mut self, device: &Device, offscreen: &OffscreenTarget) -> TextureId {
-        let texture = GpuTexture::from_view(offscreen.view(), device, &self.layout, &self.samplers);
+    pub fn insert_offscreen(&mut self, device: &Device, view: &TextureView) -> TextureId {
+        let texture = GpuTexture::from_view(view, device, &self.layout, &self.samplers);
         self.alloc(texture)
     }
 }

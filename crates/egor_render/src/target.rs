@@ -1,11 +1,12 @@
 use wgpu::{
     Adapter, CommandEncoder, CurrentSurfaceTexture, Device, Extent3d, Instance, PresentMode,
-    Surface, SurfaceConfiguration, SurfaceTarget, Texture, TextureDescriptor, TextureDimension,
-    TextureFormat, TextureUsages, TextureView, WindowHandle,
+    Surface, SurfaceConfiguration, SurfaceTarget, Texture as WgpuTexture, TextureDescriptor,
+    TextureDimension, TextureFormat, TextureUsages, TextureView, WindowHandle,
 };
 
 use crate::batch::GeometryBatch;
 use crate::frame::Presentable;
+use crate::texture::{Texture, Textures};
 
 /// Trait for render targets (backbuffers, offscreen textures, etc.)
 pub trait RenderTarget {
@@ -13,9 +14,6 @@ pub trait RenderTarget {
     fn size(&self) -> (u32, u32);
     /// Returns the view and optionally something that must be presented (swapchain)
     fn acquire(&mut self, device: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)>;
-    fn resize(&mut self, device: &Device, w: u32, h: u32);
-    /// Only useful for backbuffer targets
-    fn set_vsync(&mut self, _device: &Device, _on: bool) {}
 }
 
 /// Renders to the window's backbuffer (swapchain)
@@ -75,13 +73,15 @@ impl RenderTarget for Backbuffer {
             }
         }
     }
+}
 
-    fn resize(&mut self, device: &Device, w: u32, h: u32) {
+impl Backbuffer {
+    pub fn resize(&mut self, device: &Device, w: u32, h: u32) {
         (self.config.width, self.config.height) = (w, h);
         self.surface.configure(device, &self.config);
     }
 
-    fn set_vsync(&mut self, device: &Device, on: bool) {
+    pub fn set_vsync(&mut self, device: &Device, on: bool) {
         self.config.present_mode = if on {
             PresentMode::Fifo
         } else {
@@ -93,10 +93,9 @@ impl RenderTarget for Backbuffer {
 
 /// Renders to an offscreen texture that can be read back or used as a texture
 pub struct OffscreenTarget {
-    render_texture: Texture,
+    render_texture: WgpuTexture,
     render_view: TextureView,
-    sample_texture: Texture,
-    sample_view: TextureView,
+    sample_texture: WgpuTexture,
     format: TextureFormat,
     width: u32,
     height: u32,
@@ -105,10 +104,18 @@ pub struct OffscreenTarget {
     spare: Vec<GeometryBatch>,
     /// Limits the spare geometry was built with, since a batch caps itself at them
     spare_limits: (usize, usize),
+    /// The handle draws sample the target through, dropping it frees the entry
+    texture: Texture,
 }
 
 impl OffscreenTarget {
-    pub(crate) fn new(device: &Device, width: u32, height: u32, format: TextureFormat) -> Self {
+    pub(crate) fn new(
+        device: &Device,
+        textures: &mut Textures,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+    ) -> Self {
         let render_texture = device.create_texture(&TextureDescriptor {
             label: Some("Offscreen Render Texture"),
             size: Extent3d {
@@ -141,18 +148,24 @@ impl OffscreenTarget {
 
         let render_view = render_texture.create_view(&Default::default());
         let sample_view = sample_texture.create_view(&Default::default());
+        let texture_id = textures.insert_offscreen(device, &sample_view);
 
         Self {
             render_texture,
             render_view,
             sample_texture,
-            sample_view,
             format,
             width,
             height,
             spare: Vec::new(),
             spare_limits: (0, 0),
+            texture: textures.handle(texture_id),
         }
+    }
+
+    /// Sample what was drawn with `.texture(target.texture())`
+    pub fn texture(&self) -> &Texture {
+        &self.texture
     }
 
     /// Geometry kept from the last pass, for a caller drawing with these limits
@@ -183,12 +196,8 @@ impl OffscreenTarget {
     }
 
     /// The attachment that draws land in, before the sample copy
-    pub(crate) fn attachment(&self) -> &Texture {
+    pub(crate) fn attachment(&self) -> &WgpuTexture {
         &self.render_texture
-    }
-
-    pub(crate) fn view(&self) -> &TextureView {
-        &self.sample_view
     }
 
     pub fn render_view(&self) -> &TextureView {
@@ -221,13 +230,5 @@ impl RenderTarget for OffscreenTarget {
     fn acquire(&mut self, _: &Device) -> Option<(TextureView, Option<Box<dyn Presentable>>)> {
         // no presentation needed for offscreen targets
         Some((self.render_view.clone(), None))
-    }
-
-    fn resize(&mut self, device: &Device, w: u32, h: u32) {
-        if self.width == w && self.height == h {
-            return;
-        }
-        // recreate the texture with new dimensions
-        *self = Self::new(device, w, h, self.format);
     }
 }

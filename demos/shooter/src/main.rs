@@ -36,7 +36,6 @@ struct Soldier {
 struct GameState {
     map: EgorMap,
     minimap: Option<OffscreenTarget>,
-    minimap_tex: Option<Texture>,
     player: Soldier,
     player_anim: SpriteAnim,
     player_tex: Option<Texture>,
@@ -137,7 +136,6 @@ fn main() {
     let mut state = GameState {
         map,
         minimap: None,
-        minimap_tex: None,
         player: Soldier {
             rect: Rect::new(
                 start - Vec2::splat(PLAYER_SIZE * 0.5),
@@ -185,9 +183,7 @@ fn main() {
                 state.map.load_tileset(gfx, include_bytes!("../assets/tiles.png"), "tiles.png");
                 state.player_tex = Some(gfx.load_texture(include_bytes!("../assets/soldier.png")));
                 state.enemy_tex = Some(gfx.load_texture(include_bytes!("../assets/zombie.png")));
-                let mut minimap = gfx.create_offscreen(200, 200);
-                state.minimap_tex = Some(gfx.offscreen_as_texture(&mut minimap));
-                state.minimap = Some(minimap);
+                state.minimap = Some(gfx.create_offscreen(200, 200));
                 return;
             }
 
@@ -405,11 +401,11 @@ fn main() {
                 );
             }
 
-            if state.minimap.is_some() {
+            if let Some(minimap) = &state.minimap {
                 gfx.rect()
                     .at(vec2(screen_size.x - 210.0, 10.0))
                     .size(vec2(200.0, 200.0))
-                    .texture(&state.minimap_tex)
+                    .texture(minimap.texture())
                     .screen();
             }
 

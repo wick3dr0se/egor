@@ -140,8 +140,11 @@ impl<'a> Graphics<'a> {
         }
     }
 
-    /// Create a new offscreen render target
-    pub fn create_offscreen(&self, width: u32, height: u32) -> OffscreenTarget {
+    /// Create a target to draw into, then sample it with `texture()`
+    ///
+    /// The size is fixed once created, since the texture underneath it is; make a new
+    /// target to change it
+    pub fn create_offscreen(&mut self, width: u32, height: u32) -> OffscreenTarget {
         self.renderer
             .create_offscreen_target(width, height, self.target_format)
     }
@@ -236,13 +239,6 @@ impl<'a> Graphics<'a> {
         // Restore the main target size for the remainder of the frame
         let (mw, mh) = self.physical;
         self.renderer.set_target_size(mw, mh);
-    }
-
-    /// Use an offscreen target as a texture
-    ///
-    /// Released when the handle is dropped, independently of the target.
-    pub fn offscreen_as_texture(&mut self, target: &mut OffscreenTarget) -> Texture {
-        self.renderer.add_offscreen_texture(target)
     }
 
     pub(crate) fn set_physical_size(&mut self, w: u32, h: u32) {
@@ -485,6 +481,29 @@ mod tests {
     }
 
     #[test]
+    fn draws_of_one_offscreen_target_land_in_one_batch() {
+        if !has_adapter() {
+            return;
+        }
+        render_image(W, H, |gfx| {
+            let mut target = gfx.create_offscreen(32, 32);
+            gfx.render_offscreen(&mut target, |gfx| gfx.clear(Color::RED));
+            for x in [0.0, 24.0] {
+                gfx.rect()
+                    .screen()
+                    .at(Vec2::new(x, 0.0))
+                    .size(Vec2::splat(16.0))
+                    .texture(target.texture());
+            }
+            assert_eq!(
+                gfx.batches.iter_mut().count(),
+                1,
+                "one target split into more than one batch"
+            );
+        });
+    }
+
+    #[test]
     fn offscreen_geometry_does_not_leak_into_the_next_pass() {
         if !has_adapter() {
             return;
@@ -508,12 +527,11 @@ mod tests {
                 gfx.clear(Color::BLACK);
                 quad(gfx, Vec2::new(24.0, 24.0));
             });
-            let texture = gfx.offscreen_as_texture(&mut target);
             gfx.rect()
                 .screen()
                 .at(Vec2::ZERO)
                 .size(Vec2::splat(64.0))
-                .texture(&texture)
+                .texture(target.texture())
                 .color(Color::WHITE);
 
             let kept = target.take_spare_batches(

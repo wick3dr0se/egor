@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use egor_render::target::{Backbuffer, RenderTarget};
+use egor_render::target::Backbuffer;
 use egor_render::{MemoryHints, Renderer, batch::GeometryBatch, vertex::Vertex};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
