@@ -3,6 +3,7 @@ use wgpu::{
     RenderPass,
 };
 
+use crate::pipeline::ShaderId;
 use crate::texture::{TextureFilter, TextureId};
 use crate::{ClipRect, Space, instance::Instance, vertex::Vertex};
 
@@ -10,7 +11,7 @@ use crate::{ClipRect, Space, instance::Instance, vertex::Vertex};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BatchKey {
     pub texture: Option<TextureId>,
-    pub shader: Option<usize>,
+    pub shader: Option<ShaderId>,
     pub clip: Option<ClipRect>,
     pub space: Space,
     /// Lower layers draw first; the key decides what can merge, not the order

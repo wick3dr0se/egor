@@ -1,7 +1,7 @@
 use egor::{
     app::{App, FrameContext},
     math::vec2,
-    render::Color,
+    render::{Color, Shader, Uniform},
 };
 
 #[repr(C)]
@@ -14,9 +14,7 @@ struct HealthBarParams {
 }
 
 fn main() {
-    let mut shader_id = 0;
-    let mut uniform_id = 0;
-    let mut loaded = false;
+    let mut loaded: Option<(Uniform, Shader)> = None;
     let mut elapsed = 0.;
 
     App::new()
@@ -30,7 +28,7 @@ fn main() {
 
             let health = ((0.5 * elapsed).sin() + 1.) / 2.;
 
-            if !loaded {
+            let handles = loaded.get_or_insert_with(|| {
                 let wgsl = include_str!("../shaders/health_bar.wgsl");
                 let params = HealthBarParams {
                     fill: 1.,
@@ -38,10 +36,10 @@ fn main() {
                     low_color: [1., 0., 0.],
                     high_color: [0., 1., 0.],
                 };
-                uniform_id = gfx.create_uniform(bytemuck::bytes_of(&params));
-                shader_id = gfx.load_shader(wgsl, &[uniform_id]);
-                loaded = true;
-            }
+                let uniform = gfx.create_uniform(bytemuck::bytes_of(&params));
+                let shader = gfx.load_shader(wgsl, &[&uniform]);
+                (uniform, shader)
+            });
 
             let params = HealthBarParams {
                 fill: health,
@@ -49,12 +47,12 @@ fn main() {
                 low_color: [1.0, 0.0, 0.0],
                 high_color: [0.0, 1.0, 0.0],
             };
-            gfx.update_uniform(uniform_id, bytemuck::bytes_of(&params));
+            gfx.update_uniform(&handles.0, bytemuck::bytes_of(&params));
 
             let bar_size = vec2(300.0, 30.0);
             let bar_pos = vec2((size.x - bar_size.x) * 0.5, size.y * 0.5 - bar_size.y * 0.5);
 
-            gfx.with_shader(shader_id, |gfx| {
+            gfx.with_shader(&handles.1, |gfx| {
                 gfx.rect().at(bar_pos).size(bar_size);
             });
 

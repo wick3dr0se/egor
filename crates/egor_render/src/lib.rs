@@ -41,7 +41,9 @@ use wgpu::{
     util::{BufferInitDescriptor, DeviceExt, new_instance_with_webgpu_detection},
 };
 
+pub use pipeline::{Shader, ShaderId};
 pub use texture::{Texture, TextureFilter, TextureId};
+pub use uniforms::Uniform;
 
 use crate::{
     batch::{BatchKey, GeometryBatch},
@@ -337,9 +339,11 @@ impl Renderer {
     pub fn end_frame(&mut self, frame: Frame) {
         frame.finish(&self.gpu.queue);
 
-        // drops land after the submit, so a texture used by this frame's batches is
-        // only released once they have been drawn
+        // drops land after the submit, so a texture, pipeline or uniform used by this
+        // frame's batches is only released once they have been drawn
         self.textures.free_pending();
+        self.pipelines.free_pending();
+        self.uniforms.free_pending();
     }
 
     /// Copies an offscreen target back as RGBA8 rows, top row first
@@ -456,7 +460,7 @@ impl Renderer {
         let texture = self.textures.get(key.texture);
         texture.bind(r_pass, 0, key.filter);
 
-        let (pipeline, uniform_ids) = self.pipelines.resolve(key.shader);
+        let (pipeline, uniforms) = self.pipelines.resolve(key.shader);
 
         r_pass.set_pipeline(pipeline);
 
@@ -466,8 +470,8 @@ impl Renderer {
         };
         r_pass.set_bind_group(1, camera, &[]);
 
-        for (i, &uid) in uniform_ids.iter().enumerate() {
-            r_pass.set_bind_group((2 + i) as u32, self.uniforms.bind_group(uid), &[]);
+        for (i, &uniform) in uniforms.iter().enumerate() {
+            r_pass.set_bind_group((2 + i) as u32, self.uniforms.bind_group(uniform), &[]);
         }
 
         if let Some(clip) = key.clip
@@ -569,27 +573,27 @@ impl Renderer {
             .replace_raw(&self.gpu.device, &self.gpu.queue, id, w, h, data);
     }
 
-    /// Creates a uniform buffer and returns its id
-    pub fn add_uniform(&mut self, data: &[u8]) -> usize {
+    /// Creates a uniform buffer for a custom shader
+    pub fn add_uniform(&mut self, data: &[u8]) -> Uniform {
         self.uniforms.insert(&self.gpu.device, data)
     }
 
     /// Updates an existing uniform buffer with new data
-    pub fn update_uniform(&mut self, id: usize, data: &[u8]) {
-        self.uniforms.write(&self.gpu.queue, id, data);
+    pub fn update_uniform(&mut self, uniform: &Uniform, data: &[u8]) {
+        self.uniforms.write(&self.gpu.queue, uniform.id(), data);
     }
 
     /// Creates a custom shader pipeline, binding the given uniform buffers
     ///
-    /// Returns the pipeline index for use in draw calls
-    pub fn add_shader_with_uniforms(&mut self, wgsl_source: &str, uniform_ids: &[usize]) -> usize {
-        let layouts = vec![self.uniforms.layout(); uniform_ids.len()];
+    /// Returns the pipeline for use in draw calls
+    pub fn add_shader_with_uniforms(&mut self, wgsl_source: &str, uniforms: &[&Uniform]) -> Shader {
+        let layouts = vec![self.uniforms.layout(); uniforms.len()];
         self.pipelines.add_custom(
             &self.gpu.device,
             self.surface_format,
             wgsl_source,
             &layouts,
-            uniform_ids,
+            uniforms,
         )
     }
 }

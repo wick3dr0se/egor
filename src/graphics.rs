@@ -1,5 +1,6 @@
 use egor_render::{
-    ClipRect, MemoryHints, Renderer, Space, Texture, TextureFilter, TextureFormat,
+    ClipRect, MemoryHints, Renderer, Shader, ShaderId, Space, Texture, TextureFilter,
+    TextureFormat, Uniform,
     batch::{BatchKey, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
 };
@@ -77,7 +78,7 @@ pub struct Graphics<'a> {
     target_format: TextureFormat,
     physical: (u32, u32),
     scale: f32,
-    current_shader: Option<usize>,
+    current_shader: Option<ShaderId>,
     clip: Option<Rect>,
     pub(crate) clear_color: [f64; 4],
 }
@@ -342,27 +343,27 @@ impl<'a> Graphics<'a> {
     ///
     /// Uniforms are bound after the built-in texture and camera bind groups, in the order given.
     /// Pass an empty slice for a shader that takes none.
-    pub fn load_shader(&mut self, wgsl_source: &str, uniform_ids: &[usize]) -> usize {
+    pub fn load_shader(&mut self, wgsl_source: &str, uniforms: &[&Uniform]) -> Shader {
         self.renderer
-            .add_shader_with_uniforms(wgsl_source, uniform_ids)
+            .add_shader_with_uniforms(wgsl_source, uniforms)
     }
 
-    /// Create a uniform buffer from raw bytes, returns a uniform id
-    pub fn create_uniform(&mut self, data: &[u8]) -> usize {
+    /// Create a uniform buffer from raw bytes
+    pub fn create_uniform(&mut self, data: &[u8]) -> Uniform {
         self.renderer.add_uniform(data)
     }
 
     /// Update an existing uniform buffer with raw bytes
-    pub fn update_uniform(&mut self, id: usize, data: &[u8]) {
-        self.renderer.update_uniform(id, data);
+    pub fn update_uniform(&mut self, uniform: &Uniform, data: &[u8]) {
+        self.renderer.update_uniform(uniform, data);
     }
 
     /// Execute drawing commands with a custom shader
     ///
     /// The shader is automatically reset to default after the closure drops
-    pub fn with_shader(&mut self, shader_id: usize, mut render_fn: impl FnMut(&mut Self)) {
+    pub fn with_shader(&mut self, shader: &Shader, mut render_fn: impl FnMut(&mut Self)) {
         let previous_shader = self.current_shader;
-        self.current_shader = Some(shader_id);
+        self.current_shader = Some(shader.id());
         render_fn(self);
         self.current_shader = previous_shader;
     }

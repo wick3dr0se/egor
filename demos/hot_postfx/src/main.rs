@@ -2,20 +2,22 @@ use egor::{
     app::{App, FrameContext},
     hot::{HotFn, HotFnPtr},
     math::{Vec2, vec2},
-    render::{Align, Color, Graphics, OffscreenTarget},
+    render::{Align, Color, Graphics, OffscreenTarget, Shader},
 };
 
 use std::fs;
 
-fn load_effect(gfx: &mut Graphics, effect: &str) -> usize {
+fn read_effect(effect: &str) -> String {
     let common = fs::read_to_string("shaders/common.wgsl").unwrap();
     let fragment = fs::read_to_string(format!("shaders/{effect}.wgsl")).unwrap();
-    gfx.load_shader(&(common + &fragment), &[])
+    common + &fragment
 }
 
 struct PostFx {
     target: OffscreenTarget,
     effect: &'static str,
+    source: String,
+    shader: Shader,
 }
 
 /// The target and the effect, rebuilt when this function changes.
@@ -24,11 +26,15 @@ struct PostFx {
 /// cannot wrap captures.
 fn new_postfx(gfx: &mut Graphics) -> PostFx {
     let size = gfx.screen_size();
+    // HOT RELOAD: edit this and the state rebuilds, swapping the effect live.
+    // Try: vignette, crt, pixelate
+    let effect = "pixelate";
+    let source = read_effect(effect);
     PostFx {
         target: gfx.create_offscreen(size.x as u32, size.y as u32),
-        // HOT RELOAD: edit this and the state rebuilds, swapping the effect live.
-        // Try: vignette, crt, pixelate
-        effect: "pixelate",
+        effect,
+        shader: gfx.load_shader(&source, &[]),
+        source,
     }
 }
 
@@ -58,8 +64,13 @@ fn main() {
                 postfx.target = gfx.create_offscreen(size.x as u32, size.y as u32);
             }
 
-            // the shader comes off disk every frame, so editing the wgsl is live too
-            let shader = load_effect(gfx, postfx.effect);
+            // the wgsl still comes off disk every frame, so editing it is live, but the
+            // pipeline is only rebuilt when its source actually changed
+            let source = read_effect(postfx.effect);
+            if source != postfx.source {
+                postfx.shader = gfx.load_shader(&source, &[]);
+                postfx.source = source;
+            }
 
             gfx.render_offscreen(&mut postfx.target, |gfx| {
                 // a target starts black, so the scene clears its own white
@@ -86,7 +97,7 @@ fn main() {
                     .color(Color::BLACK);
             });
 
-            gfx.with_shader(shader, |gfx| {
+            gfx.with_shader(&postfx.shader, |gfx| {
                 gfx.rect()
                     .at(vec2(0., 0.))
                     .size(size)

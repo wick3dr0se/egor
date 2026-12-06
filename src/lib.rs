@@ -90,7 +90,8 @@ pub mod render {
         text::Align,
     };
     pub use egor_render::{
-        ClipRect, MemoryHints, Space, Texture, TextureFilter, target::OffscreenTarget,
+        ClipRect, MemoryHints, Shader, ShaderId, Space, Texture, TextureFilter, Uniform,
+        target::OffscreenTarget,
     };
 }
 

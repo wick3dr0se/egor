@@ -80,7 +80,7 @@ impl BatchList {
     }
 
     /// Allocates space for vertices & indices in the current batch if it matches
-    /// `texture_id` + `shader_id` + clip + space, otherwise starts a new batch.
+    /// texture + shader + clip + space, otherwise starts a new batch.
     /// Used by paths, polygons, and other baked geometry primitives
     pub(crate) fn allocate(
         &mut self,
@@ -147,7 +147,7 @@ impl BatchList {
     }
 
     /// Iterates over active batch entries for drawing.
-    /// Returns (texture_id, shader_id, clip, space, &mut GeometryBatch) for each entry
+    /// Returns (texture, shader, clip, space, &mut GeometryBatch) for each entry
     /// Draw lower layers first, keeping submission order inside a layer
     pub(crate) fn sort_layers(&mut self) {
         self.batches.sort_by_key(|entry| entry.key.layer);
