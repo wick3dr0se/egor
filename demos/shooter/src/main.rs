@@ -172,7 +172,7 @@ fn main() {
                   events,
                   ..
               }| {
-            for event in events {
+            for event in events.iter() {
                 if event == &WindowEvent::CloseRequested {
                     println!("Quitting already? Don't be a sore loser");
                     println!("Final Wave: {}", state.wave);

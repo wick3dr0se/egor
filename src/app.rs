@@ -55,7 +55,8 @@ impl<'a> AppControl<'a> {
 }
 
 pub struct FrameContext<'a> {
-    pub events: Vec<WindowEvent>,
+    /// Window events collected since the last frame, in the order they arrived
+    pub events: &'a [WindowEvent],
     pub app: AppControl<'a>,
     pub gfx: Graphics<'a>,
     pub input: &'a Input,
@@ -333,7 +334,7 @@ impl AppHandler<Renderer> for App {
         #[cfg(feature = "ui")]
         let egui_ctx = self.egui.as_mut().unwrap().begin_frame(_window);
         let mut ctx = FrameContext {
-            events: std::mem::take(&mut self.events),
+            events: &self.events,
             app: AppControl {
                 window: _window,
                 requested_size: None,
@@ -365,6 +366,8 @@ impl AppHandler<Renderer> for App {
 
         ctx.gfx.upload_camera();
         let clear = ctx.gfx.clear_color;
+        // the frame has read them, and the buffer is reused next frame
+        self.events.clear();
 
         // glyphs queued this frame go up in one upload before the pass
         text_system.flush(renderer);
