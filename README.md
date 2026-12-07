@@ -14,14 +14,21 @@
 
 **Egor** is dead **simple**, **lightweight** and **cross-platform**. The same code runs on desktop, web (WASM) and mobile with minimal boilerplate. It's built from small, composable crates on top of modern graphics and windowing abstractions
 
-**Egor** gives you the essentials for 2D apps and games:
+## Features
 
-- Efficient 2D rendering (shapes, textures, text)
-- Clipping, draw layers and world/screen space
-- Keyboard & mouse input
-- Camera & world-space transforms
-- Interactive UIs with optional **egui** integration
-- Optional hot-reload during development
+- **Shapes and paths:** rectangles with rotation and pivots, polygons, polylines and filled or stroked curves
+- **Text:** glyphs rasterized from loaded fonts, with size, color, alignment and anchoring; batches, clips and layers like a shape
+- **Textures:** loaded from bytes or raw pixels, updated in place and filtered
+- **Camera:** zoom, rotation and panning, with world/screen coordinates
+- **Draw control:** clips that nest, layers and per-draw world/screen space
+- **Custom shaders:** a WGSL pipeline per effect, with uniforms written each frame
+- **Offscreen targets:** draw into a target then sample it as a texture
+- **Efficiency:** one batched pipeline for shapes, textures and glyphs over raw wgpu; a crowded scene costs few draws and steady frames reuse their buffers instead of rebuilding them
+- **Input:** keyboard and mouse state with pressed and released edges
+- **Timing:** a frame timer with delta and fps
+- **UI:** optional egui integration behind the `ui` feature
+- **Hot reloading:** optionally patch code into a running app with the `hot_reload` feature
+- **Headless:** frames with no window or event loop
 
 ## Platform Support
 
