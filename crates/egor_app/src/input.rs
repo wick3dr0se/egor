@@ -85,12 +85,12 @@ impl Input {
         self.mouse_buttons.insert(button, (state, prev));
     }
 
-    /// Update cursor position & compute delta
+    /// Update cursor position & add to the frame delta
     pub(crate) fn update_cursor(&mut self, x: f32, y: f32) {
         let prev_pos = self.mouse_position;
-        let pos = (x, y);
-        self.mouse_delta = (pos.0 - prev_pos.0, pos.1 - prev_pos.1);
-        self.mouse_position = pos;
+        self.mouse_delta.0 += x - prev_pos.0;
+        self.mouse_delta.1 += y - prev_pos.1;
+        self.mouse_position = (x, y);
     }
 
     /// Update mouse wheel delta
@@ -220,9 +220,7 @@ impl Input {
     }
 
     pub fn inject_cursor(&mut self, x: f32, y: f32) {
-        let prev = self.mouse_position;
-        self.mouse_position = (x, y);
-        self.mouse_delta = (x - prev.0, y - prev.1);
+        self.update_cursor(x, y);
     }
 }
 
@@ -272,7 +270,7 @@ mod tests {
 
         input.inject_cursor(110.0, 190.0);
         assert_eq!(input.mouse_position(), (110.0, 190.0));
-        assert_eq!(input.mouse_delta(), (10.0, -10.0));
+        assert_eq!(input.mouse_delta(), (110.0, 190.0)); // both hops, not the last one
 
         input.end_frame(); // delta should reset
         assert_eq!(input.mouse_delta(), (0.0, 0.0));
