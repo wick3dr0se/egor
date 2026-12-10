@@ -352,6 +352,9 @@ impl Renderer {
     ///
     /// Each row is tightly packed, so the returned length is `width * height * 4`
     /// whatever the copy alignment was.
+    ///
+    /// Empty means the device could not hand the copy back, which is a lost device
+    /// rather than a target of no size.
     pub fn read_target(&self, target: &OffscreenTarget) -> Vec<u8> {
         let (width, height) = target.size();
         let unpadded = width * 4;
@@ -393,15 +396,15 @@ impl Renderer {
 
         let slice = buffer.slice(..);
         slice.map_async(MapMode::Read, |_| {});
-        self.gpu
-            .device
-            .poll(PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            })
-            .unwrap();
-
-        let mapped = slice.get_mapped_range().unwrap();
+        let polled = self.gpu.device.poll(PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        let Ok(Ok(mapped)) = polled.map(|_| slice.get_mapped_range()) else {
+            #[cfg(feature = "log")]
+            log::warn!("the readback buffer did not map, the device is probably lost");
+            return Vec::new();
+        };
         let mut pixels = Vec::with_capacity((unpadded * height) as usize);
         for row in 0..height {
             let start = (row * padded) as usize;

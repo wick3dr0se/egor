@@ -342,10 +342,20 @@ impl Textures {
         }
     }
 
-    fn decode_rgba(data: &[u8]) -> (u32, u32, image::RgbaImage) {
-        let img = image::load_from_memory(data).unwrap().to_rgba8();
-        let (w, h) = img.dimensions();
-        (w, h, img)
+    fn decode(data: &[u8]) -> Option<(u32, u32, image::RgbaImage)> {
+        match image::load_from_memory(data) {
+            Ok(img) => {
+                let img = img.to_rgba8();
+                let (w, h) = img.dimensions();
+                Some((w, h, img))
+            }
+            Err(error) => {
+                #[cfg(feature = "log")]
+                log::warn!("texture bytes did not decode: {error}");
+                let _ = error; // the caller's fallback is the report when logging is off
+                None
+            }
+        }
     }
 
     pub fn get(&self, id: Option<TextureId>) -> &GpuTexture {
@@ -395,8 +405,9 @@ impl Textures {
         }
     }
 
+    /// A texture from encoded image bytes, blank when the bytes are not an image
     pub fn insert(&mut self, device: &Device, queue: &Queue, data: &[u8]) -> TextureId {
-        let (w, h, img) = Self::decode_rgba(data);
+        let (w, h, img) = Self::decode(data).unwrap_or((1, 1, image::RgbaImage::new(1, 1)));
         self.insert_raw(device, queue, w, h, &img)
     }
 
@@ -418,9 +429,11 @@ impl Textures {
         self.resolve(id).write_region(queue, region, data);
     }
 
+    /// Replaces an existing texture, leaving it alone when the bytes are not an image
     pub fn replace(&mut self, device: &Device, queue: &Queue, id: TextureId, data: &[u8]) {
-        let (w, h, img) = Self::decode_rgba(data);
-        self.replace_raw(device, queue, id, w, h, &img);
+        if let Some((w, h, img)) = Self::decode(data) {
+            self.replace_raw(device, queue, id, w, h, &img);
+        }
     }
 
     pub fn replace_raw(
@@ -440,5 +453,34 @@ impl Textures {
     pub fn insert_offscreen(&mut self, device: &Device, view: &TextureView) -> TextureId {
         let texture = GpuTexture::from_view(view, device, &self.layout, &self.samplers);
         self.alloc(texture)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+    #[test]
+    fn bytes_that_are_not_an_image_decode_to_nothing() {
+        assert!(Textures::decode(b"<html>not found</html>").is_none());
+        assert!(Textures::decode(&[]).is_none());
+    }
+
+    #[test]
+    fn png_bytes_still_decode() {
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                &[255, 0, 0, 255, 0, 255, 0, 255],
+                2,
+                1,
+                ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+
+        let (w, h, img) = Textures::decode(&png).expect("a valid png should decode");
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(img.get_pixel(1, 0).0, [0, 255, 0, 255]);
     }
 }
