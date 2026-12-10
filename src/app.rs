@@ -264,12 +264,8 @@ impl AppHandler<Renderer> for App {
     }
 
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
-        // WebGPU throws error 'size is zero' if not set
         let size = window.inner_size();
-        let (w, h) = (
-            if size.width == 0 { 800 } else { size.width },
-            if size.height == 0 { 600 } else { size.height },
-        );
+        let (w, h) = surface_size(size.width, size.height);
         let renderer = Renderer::new(window.clone(), self.memory_hints).await;
         self.backbuffer = Some(Backbuffer::new(
             renderer.instance(),
@@ -298,11 +294,9 @@ impl AppHandler<Renderer> for App {
             self.egui = Some(EguiRenderer::new(device, format, window));
         }
 
-        self.resize(
-            window.inner_size().width,
-            window.inner_size().height,
-            renderer,
-        );
+        let size = window.inner_size();
+        let (w, h) = surface_size(size.width, size.height);
+        self.resize(w, h, renderer);
     }
 
     fn frame(
@@ -422,16 +416,22 @@ impl AppHandler<Renderer> for App {
 
     fn resumed(&mut self, window: Arc<Window>, renderer: &mut Renderer) {
         let size = window.inner_size();
+        let (w, h) = surface_size(size.width, size.height);
         let device = renderer.device();
         let mut backbuffer = Backbuffer::new(
             renderer.instance(),
             renderer.adapter(),
             device,
             window,
-            size.width,
-            size.height,
+            w,
+            h,
         );
         backbuffer.set_vsync(device, self.vsync);
         self.backbuffer = Some(backbuffer);
     }
+}
+
+/// wgpu rejects a zero-sized surface, and a canvas reports no size until it is laid out
+fn surface_size(w: u32, h: u32) -> (u32, u32) {
+    if w == 0 || h == 0 { (800, 600) } else { (w, h) }
 }
