@@ -20,7 +20,7 @@ pub static ANDROID_APP: OnceLock<AndroidApp> = OnceLock::new();
 
 use winit::{
     application::ApplicationHandler,
-    event::MouseScrollDelta,
+    event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::WindowId,
 };
@@ -36,6 +36,10 @@ pub struct AppConfig {
     pub decorations: bool,
     pub min_size: Option<(u32, u32)>,
     pub max_size: Option<(u32, u32)>,
+    /// Whether the first finger down drives the mouse
+    ///
+    /// On web this also sets `prevent_default` on the canvas, so the browser neither adds its own mouse events nor handles touch gestures such as pinch to zoom
+    pub emulate_mouse_from_touch: bool,
 }
 
 impl Default for AppConfig {
@@ -51,6 +55,7 @@ impl Default for AppConfig {
             decorations: true,
             min_size: None,
             max_size: None,
+            emulate_mouse_from_touch: true,
         }
     }
 }
@@ -152,7 +157,11 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
                         .expect("not a canvas")
                 });
             self.canvas = Some(canvas.clone());
-            win_attrs = win_attrs.with_canvas(Some(canvas)).with_append(true);
+            // the browser fakes a click from a tap unless the canvas says otherwise
+            win_attrs = win_attrs
+                .with_canvas(Some(canvas))
+                .with_append(true)
+                .with_prevent_default(self.config.emulate_mouse_from_touch);
         }
 
         let window = Arc::new(event_loop.create_window(win_attrs).unwrap());
@@ -187,6 +196,31 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // a tap has to reach whatever a click reaches, egui included
+        for synthetic in self.touch_as_mouse(&event).into_iter().flatten() {
+            self.dispatch(event_loop, synthetic);
+        }
+
+        self.dispatch(event_loop, event);
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, (mut resource, mut handler): (R, H)) {
+        let Some(window) = &self.window else { return };
+
+        handler.on_ready(window, &mut resource);
+        handler.frame(window, &mut resource, &self.input, &self.timer);
+
+        window.set_visible(true);
+        window.request_redraw();
+
+        self.resource = Some(resource);
+        self.handler = Some(handler);
+    }
+}
+
+impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
+    /// Runs one event through the handler, then into `Input`
+    fn dispatch(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         if let Some(handler) = &mut self.handler {
             handler.on_window_event(self.window.as_ref().unwrap(), &event);
         }
@@ -237,45 +271,46 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
                 self.input.update_mouse_button(button, state, consumed)
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let scale = self
-                    .window
-                    .as_ref()
-                    .map(|window| window.scale_factor())
-                    .unwrap_or(1.0);
-                let logical = position.to_logical::<f32>(scale);
+                let logical = position.to_logical::<f32>(self.scale_factor());
                 self.input.update_cursor(logical.x, logical.y)
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let scale = self
-                    .window
-                    .as_ref()
-                    .map(|window| window.scale_factor())
-                    .unwrap_or(1.0) as f32;
+                let scale = self.scale_factor() as f32;
                 let wheel_delta = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(pos) => pos.y as f32 / scale / 100.0,
                 };
                 self.input.update_scroll(wheel_delta, consumed);
             }
+            WindowEvent::Touch(touch) => {
+                let logical = touch.location.to_logical::<f32>(self.scale_factor());
+                self.input
+                    .update_touch(touch.id, touch.phase, logical.x, logical.y, consumed)
+            }
             _ => {}
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, (mut resource, mut handler): (R, H)) {
-        let Some(window) = &self.window else { return };
-
-        handler.on_ready(window, &mut resource);
-        handler.frame(window, &mut resource, &self.input, &self.timer);
-
-        window.set_visible(true);
-        window.request_redraw();
-
-        self.resource = Some(resource);
-        self.handler = Some(handler);
+    fn scale_factor(&self) -> f64 {
+        self.window
+            .as_ref()
+            .map(|window| window.scale_factor())
+            .unwrap_or(1.0)
     }
-}
 
-impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
+    /// Fingers past the first never move the mouse, and the first one owns it until it lifts
+    fn touch_as_mouse(&self, event: &WindowEvent) -> [Option<WindowEvent>; 2] {
+        let WindowEvent::Touch(touch) = event else {
+            return [None, None];
+        };
+
+        touch_as_mouse(
+            self.config.emulate_mouse_from_touch,
+            self.input.primary_touch(),
+            touch,
+        )
+    }
+
     /// Creates a new runner with the given handler & configuration
     pub fn new(handler: H, config: AppConfig) -> Self {
         Self {
@@ -341,5 +376,105 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 eprintln!("event loop: {err}");
             }
         }
+    }
+}
+
+/// The owning finger becomes a cursor move and a left click, so a tap reaches what a click reaches
+fn touch_as_mouse(emulate: bool, primary: Option<u64>, touch: &Touch) -> [Option<WindowEvent>; 2] {
+    let owns = match touch.phase {
+        TouchPhase::Started => primary.is_none() || primary == Some(touch.id),
+        _ => primary == Some(touch.id),
+    };
+
+    if !emulate || !owns {
+        return [None, None];
+    }
+
+    let moved = WindowEvent::CursorMoved {
+        device_id: touch.device_id,
+        position: touch.location,
+    };
+    let button = |state| WindowEvent::MouseInput {
+        device_id: touch.device_id,
+        state,
+        button: MouseButton::Left,
+    };
+
+    match touch.phase {
+        TouchPhase::Started => [Some(moved), Some(button(ElementState::Pressed))],
+        TouchPhase::Moved => [Some(moved), None],
+        TouchPhase::Ended | TouchPhase::Cancelled => [None, Some(button(ElementState::Released))],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::event::DeviceId;
+
+    fn finger(id: u64, phase: TouchPhase, x: f64, y: f64) -> Touch {
+        Touch {
+            device_id: DeviceId::dummy(),
+            phase,
+            location: (x, y).into(),
+            force: None,
+            id,
+        }
+    }
+
+    fn is_press(event: &Option<WindowEvent>) -> bool {
+        matches!(
+            event,
+            Some(WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            })
+        )
+    }
+
+    #[test]
+    fn the_first_finger_down_drives_the_mouse() {
+        let down = touch_as_mouse(true, None, &finger(1, TouchPhase::Started, 10.0, 20.0));
+
+        assert!(matches!(
+            down[0],
+            Some(WindowEvent::CursorMoved {
+                position,
+                ..
+            }) if position.x == 10.0 && position.y == 20.0
+        ));
+        assert!(is_press(&down[1]));
+
+        // a second finger lands where the mouse is not
+        let second = touch_as_mouse(true, Some(1), &finger(2, TouchPhase::Started, 30.0, 40.0));
+        assert!(second.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn only_the_owning_finger_moves_and_releases_the_mouse() {
+        let moved = touch_as_mouse(true, Some(1), &finger(1, TouchPhase::Moved, 15.0, 25.0));
+        assert!(matches!(moved[0], Some(WindowEvent::CursorMoved { .. })));
+        assert!(moved[1].is_none());
+
+        let ended = touch_as_mouse(true, Some(1), &finger(1, TouchPhase::Ended, 15.0, 25.0));
+        assert!(ended[0].is_none());
+        assert!(matches!(
+            ended[1],
+            Some(WindowEvent::MouseInput {
+                state: ElementState::Released,
+                ..
+            })
+        ));
+
+        let stranger = touch_as_mouse(true, Some(1), &finger(2, TouchPhase::Ended, 0.0, 0.0));
+        assert!(stranger.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn the_switch_turns_the_emulation_off() {
+        let down = touch_as_mouse(false, None, &finger(1, TouchPhase::Started, 10.0, 20.0));
+
+        assert!(down.iter().all(Option::is_none));
     }
 }

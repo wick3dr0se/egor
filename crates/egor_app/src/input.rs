@@ -3,9 +3,17 @@ pub use winit::{event::MouseButton, keyboard::KeyCode};
 use std::collections::HashMap;
 
 use winit::{
-    event::{ElementState, KeyEvent},
+    event::{ElementState, KeyEvent, TouchPhase},
     keyboard::PhysicalKey,
 };
+
+/// One finger, kept until the frame after it lifts
+#[derive(Clone, Copy, Default)]
+struct Touch {
+    position: (f32, f32),
+    started: bool,
+    ended: bool,
+}
 
 #[derive(Default)]
 pub struct Input {
@@ -14,6 +22,8 @@ pub struct Input {
     mouse_position: (f32, f32),
     mouse_delta: (f32, f32),
     mouse_wheel_delta: f32,
+    touches: HashMap<u64, Touch>,
+    primary_touch: Option<u64>,
 }
 
 impl Input {
@@ -32,6 +42,11 @@ impl Input {
             *previous = *current;
             *current = ElementState::Released;
         }
+
+        for touch in self.touches.values_mut() {
+            touch.ended = true;
+        }
+        self.primary_touch = None;
 
         self.mouse_delta = (0.0, 0.0);
         self.mouse_wheel_delta = 0.0;
@@ -102,6 +117,49 @@ impl Input {
         self.mouse_wheel_delta += delta;
     }
 
+    /// Update one finger; the first one down owns the mouse
+    pub(crate) fn update_touch(
+        &mut self,
+        id: u64,
+        phase: TouchPhase,
+        x: f32,
+        y: f32,
+        consumed: bool,
+    ) {
+        if consumed {
+            return;
+        }
+
+        match phase {
+            TouchPhase::Started => {
+                self.touches.insert(
+                    id,
+                    Touch {
+                        position: (x, y),
+                        started: true,
+                        ended: false,
+                    },
+                );
+                self.primary_touch.get_or_insert(id);
+            }
+            TouchPhase::Moved => {
+                if let Some(touch) = self.touches.get_mut(&id) {
+                    touch.position = (x, y);
+                }
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                if let Some(touch) = self.touches.get_mut(&id) {
+                    touch.position = (x, y);
+                    touch.ended = true;
+                }
+
+                if self.primary_touch == Some(id) {
+                    self.primary_touch = None;
+                }
+            }
+        }
+    }
+
     /// Update previous states & clean up released keys/buttons
     pub(crate) fn end_frame(&mut self) {
         for (curr, prev) in self.keyboard.values_mut() {
@@ -116,6 +174,11 @@ impl Input {
             .retain(|_, (curr, _)| *curr != ElementState::Released);
         self.mouse_buttons
             .retain(|_, (curr, _)| *curr != ElementState::Released);
+
+        self.touches.retain(|_, touch| !touch.ended);
+        for touch in self.touches.values_mut() {
+            touch.started = false;
+        }
 
         self.mouse_delta = (0.0, 0.0);
         self.mouse_wheel_delta = 0.0;
@@ -207,6 +270,31 @@ impl Input {
     pub fn mouse_scroll(&self) -> f32 {
         self.mouse_wheel_delta
     }
+
+    /// Ids of every finger on the screen
+    pub fn touches(&self) -> impl Iterator<Item = u64> + '_ {
+        self.touches.keys().copied()
+    }
+
+    /// Position of a finger in window coords
+    pub fn touch_position(&self, id: u64) -> Option<(f32, f32)> {
+        self.touches.get(&id).map(|touch| touch.position)
+    }
+
+    /// True if the finger went down this frame
+    pub fn touch_started(&self, id: u64) -> bool {
+        self.touches.get(&id).is_some_and(|touch| touch.started)
+    }
+
+    /// True if the finger lifted this frame
+    pub fn touch_ended(&self, id: u64) -> bool {
+        self.touches.get(&id).is_some_and(|touch| touch.ended)
+    }
+
+    /// The finger the mouse follows, which is the first one down
+    pub fn primary_touch(&self) -> Option<u64> {
+        self.primary_touch
+    }
 }
 
 #[cfg(test)]
@@ -222,6 +310,10 @@ impl Input {
     pub fn inject_cursor(&mut self, x: f32, y: f32) {
         self.update_cursor(x, y);
     }
+
+    pub fn inject_touch(&mut self, id: u64, phase: TouchPhase, x: f32, y: f32) {
+        self.update_touch(id, phase, x, y, false);
+    }
 }
 
 #[cfg(test)]
@@ -229,7 +321,7 @@ mod tests {
     use super::*;
     use winit::{
         event::ElementState::{Pressed, Released},
-        event::MouseButton,
+        event::{MouseButton, TouchPhase},
         keyboard::KeyCode,
     };
 
@@ -334,6 +426,57 @@ mod tests {
         assert!(!input.key_held(KeyCode::KeyB));
         assert!(!input.mouse_held(MouseButton::Right));
         assert_eq!(input.mouse_delta(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_touch_start_survives_a_move_in_the_same_frame() {
+        let mut input = Input::default();
+
+        input.inject_touch(1, TouchPhase::Started, 10.0, 20.0);
+        input.inject_touch(1, TouchPhase::Moved, 15.0, 25.0); // a phase alone would lose the start
+
+        assert!(input.touch_started(1));
+        assert_eq!(input.touch_position(1), Some((15.0, 25.0)));
+
+        input.end_frame();
+        assert!(!input.touch_started(1));
+
+        input.inject_touch(1, TouchPhase::Ended, 16.0, 26.0);
+        assert!(input.touch_ended(1));
+
+        input.end_frame();
+        assert_eq!(input.touch_position(1), None);
+        assert_eq!(input.touches().count(), 0);
+    }
+
+    #[test]
+    fn the_first_finger_down_owns_the_mouse() {
+        let mut input = Input::default();
+
+        input.inject_touch(1, TouchPhase::Started, 10.0, 20.0);
+        input.inject_touch(2, TouchPhase::Started, 30.0, 40.0); // a second finger does not take it
+
+        assert_eq!(input.primary_touch(), Some(1));
+
+        input.inject_touch(1, TouchPhase::Ended, 10.0, 20.0);
+        assert_eq!(input.primary_touch(), None);
+
+        input.inject_touch(3, TouchPhase::Started, 50.0, 60.0); // the next finger down can have it
+        assert_eq!(input.primary_touch(), Some(3));
+    }
+
+    #[test]
+    fn losing_focus_lifts_every_finger() {
+        let mut input = Input::default();
+        input.inject_touch(1, TouchPhase::Started, 10.0, 20.0);
+        input.inject_touch(2, TouchPhase::Started, 30.0, 40.0);
+
+        // a suspended app gets no finger-up either
+        input.release_all();
+
+        assert!(input.touch_ended(1));
+        assert!(input.touch_ended(2));
+        assert_eq!(input.primary_touch(), None);
     }
 
     #[test]
