@@ -157,7 +157,8 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
                 #[cfg(target_arch = "wasm32")]
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter.limits()),
                 memory_hints: memory_hints.into(),
                 ..Default::default()
             })
@@ -199,7 +200,8 @@ impl Renderer {
             let (device, queue) = adapter
                 .request_device(&DeviceDescriptor {
                     #[cfg(target_arch = "wasm32")]
-                    required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                        .using_resolution(adapter.limits()),
                     memory_hints: memory_hints.into(),
                     ..Default::default()
                 })

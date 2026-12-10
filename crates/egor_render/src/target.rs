@@ -32,6 +32,7 @@ impl Backbuffer {
         h: u32,
     ) -> Self {
         let surface = instance.create_surface(window).unwrap();
+        let (w, h) = fit_to_limits(device, w, h);
         let mut config = surface.get_default_config(adapter, w, h).unwrap();
         config.present_mode = PresentMode::AutoVsync;
         surface.configure(device, &config);
@@ -77,6 +78,7 @@ impl RenderTarget for Backbuffer {
 
 impl Backbuffer {
     pub fn resize(&mut self, device: &Device, w: u32, h: u32) {
+        let (w, h) = fit_to_limits(device, w, h);
         (self.config.width, self.config.height) = (w, h);
         self.surface.configure(device, &self.config);
     }
@@ -89,6 +91,12 @@ impl Backbuffer {
         };
         self.surface.configure(device, &self.config);
     }
+}
+
+/// A phone screen in physical pixels can be taller than the adapter allows a texture to be
+fn fit_to_limits(device: &Device, w: u32, h: u32) -> (u32, u32) {
+    let max = device.limits().max_texture_dimension_2d;
+    (w.clamp(1, max), h.clamp(1, max))
 }
 
 /// Renders to an offscreen texture that can be read back or used as a texture
