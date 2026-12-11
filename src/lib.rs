@@ -41,6 +41,7 @@
 //! ## Cargo Features
 //! Feature | Description | Default
 //! ---|---|---
+//! `text` | Render text through cosmic-text | default
 //! `log` | Enable logging via `egor_app/log` | opt-in
 //! `hot_reload` | Live code patching through subsecond and `dx serve` | opt-in
 //! `ui`         | Enable egui integration via `ui` | opt-in
@@ -57,6 +58,7 @@ mod camera;
 mod color;
 mod graphics;
 mod primitives;
+#[cfg(feature = "text")]
 mod text;
 
 #[cfg(feature = "ui")]
@@ -82,12 +84,13 @@ pub mod time {
 }
 
 pub mod render {
+    #[cfg(feature = "text")]
+    pub use crate::text::Align;
     pub use crate::{
         camera::Camera,
         color::Color,
         graphics::{Graphics, render_image},
         primitives::{BorderRadii, Pivot},
-        text::Align,
     };
     pub use egor_render::{
         ClipRect, MemoryHints, Shader, ShaderId, Space, Texture, TextureFilter, Uniform,

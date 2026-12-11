@@ -7,12 +7,13 @@ use egor_render::{
 use glam::Vec2;
 
 use crate::primitives::PathBuilder;
+#[cfg(feature = "text")]
+use crate::text::{TextBuilder, TextSystem};
 use crate::{
     camera::Camera,
     color::Color,
     math::Rect,
     primitives::{BatchList, PolygonBuilder, PolylineBuilder, RectangleBuilder},
-    text::{TextBuilder, TextSystem},
 };
 
 /// Renders one frame with no window and returns it as RGBA8 pixels
@@ -26,10 +27,12 @@ pub fn render_image(width: u32, height: u32, mut draw: impl FnMut(&mut Graphics)
         GeometryBatch::DEFAULT_MAX_VERTICES,
         GeometryBatch::DEFAULT_MAX_INDICES,
     );
+    #[cfg(feature = "text")]
     let mut text = TextSystem::new();
     let mut target = renderer.create_offscreen_target(width, height, format);
 
     {
+        #[cfg(feature = "text")]
         let mut gfx = Graphics::new(
             &mut renderer,
             &mut batches,
@@ -39,6 +42,8 @@ pub fn render_image(width: u32, height: u32, mut draw: impl FnMut(&mut Graphics)
             height,
             1.0,
         );
+        #[cfg(not(feature = "text"))]
+        let mut gfx = Graphics::new(&mut renderer, &mut batches, format, width, height, 1.0);
         gfx.render_offscreen(&mut target, &mut draw);
     }
 
@@ -74,6 +79,7 @@ pub struct Graphics<'a> {
     renderer: &'a mut Renderer,
     batches: &'a mut BatchList,
     camera: Camera,
+    #[cfg(feature = "text")]
     text_system: &'a mut TextSystem,
     target_format: TextureFormat,
     physical: (u32, u32),
@@ -88,7 +94,7 @@ impl<'a> Graphics<'a> {
     pub(crate) fn new(
         renderer: &'a mut Renderer,
         batches: &'a mut BatchList,
-        text_system: &'a mut TextSystem,
+        #[cfg(feature = "text")] text_system: &'a mut TextSystem,
         format: TextureFormat,
         w: u32,
         h: u32,
@@ -101,6 +107,7 @@ impl<'a> Graphics<'a> {
             renderer,
             batches,
             camera,
+            #[cfg(feature = "text")]
             text_system,
             target_format: format,
             physical: (w, h),
@@ -193,6 +200,7 @@ impl<'a> Graphics<'a> {
                 renderer: self.renderer,
                 batches: &mut offscreen_batch,
                 camera: offscreen_camera,
+                #[cfg(feature = "text")]
                 text_system: self.text_system,
                 physical: (w, h),
                 target_format: format,
@@ -211,6 +219,7 @@ impl<'a> Graphics<'a> {
         };
 
         // glyphs queued in the closure go up in one upload before the pass
+        #[cfg(feature = "text")]
         self.text_system.flush(self.renderer);
 
         let mut geometry = offscreen_batch.take();
@@ -296,6 +305,7 @@ impl<'a> Graphics<'a> {
         PathBuilder::new(self.batches, self.draw_key())
     }
     /// Load a font from disk into the text system.
+    #[cfg(feature = "text")]
     pub fn load_font(&mut self, bytes: &[u8]) -> Option<String> {
         self.text_system.load_font_bytes(bytes)
     }
@@ -303,6 +313,7 @@ impl<'a> Graphics<'a> {
     ///
     /// Text is screen-space by default and clipped by the active clip. Use
     /// `.world()` for world space.
+    #[cfg(feature = "text")]
     pub fn text<'t>(&mut self, text: &'t str) -> TextBuilder<'_, 't> {
         // the atlas is allocated when text first asks for it
         self.text_system.ensure_atlas(self.renderer);
@@ -574,6 +585,7 @@ mod tests {
         black(&pixels, 40, 90);
     }
 
+    #[cfg(feature = "text")]
     #[test]
     fn text_paints_pixels() {
         if !has_adapter() {

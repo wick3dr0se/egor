@@ -49,6 +49,7 @@ impl From<Color> for [f64; 4] {
 }
 
 // Convert Color to cosmic_text::Color (u8 RGBA)
+#[cfg(feature = "text")]
 impl From<Color> for cosmic_text::Color {
     fn from(value: Color) -> Self {
         let [r, g, b, a] = value.inner.to_rgba8().to_u8_array();

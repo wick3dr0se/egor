@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use crate::{graphics::Graphics, primitives::BatchList, text::TextSystem};
+#[cfg(feature = "text")]
+use crate::text::TextSystem;
+use crate::{graphics::Graphics, primitives::BatchList};
 
 #[cfg(feature = "ui")]
 use crate::ui::EguiRenderer;
@@ -76,6 +78,7 @@ pub struct App {
     update: Option<Box<UpdateFn>>,
     config: Option<AppConfig>,
     vsync: bool,
+    #[cfg(feature = "text")]
     text_system: Option<TextSystem>,
     #[cfg(feature = "ui")]
     egui: Option<EguiRenderer>,
@@ -100,6 +103,7 @@ impl App {
             update: None,
             config: Some(AppConfig::default()),
             vsync: true,
+            #[cfg(feature = "text")]
             text_system: None,
             #[cfg(feature = "ui")]
             egui: None,
@@ -280,7 +284,10 @@ impl AppHandler<Renderer> for App {
 
     fn on_ready(&mut self, window: &Window, renderer: &mut Renderer) {
         // the atlas claims its texture here, before anything borrows the device
-        self.text_system = Some(TextSystem::new());
+        #[cfg(feature = "text")]
+        {
+            self.text_system = Some(TextSystem::new());
+        }
 
         let device = renderer.device();
         self.backbuffer
@@ -323,6 +330,7 @@ impl AppHandler<Renderer> for App {
         let queue = renderer.queue().clone();
         let format = backbuffer.format();
         let scale = (_window.scale_factor() as f32).max(0.1);
+        #[cfg(feature = "text")]
         let text_system = self.text_system.as_mut().unwrap();
 
         #[cfg(feature = "ui")]
@@ -334,6 +342,7 @@ impl AppHandler<Renderer> for App {
                 requested_size: None,
                 requested_vsync: None,
             },
+            #[cfg(feature = "text")]
             gfx: Graphics::new(
                 renderer,
                 &mut self.batches,
@@ -343,6 +352,8 @@ impl AppHandler<Renderer> for App {
                 h,
                 scale,
             ),
+            #[cfg(not(feature = "text"))]
+            gfx: Graphics::new(renderer, &mut self.batches, format, w, h, scale),
             input,
             timer,
             #[cfg(feature = "ui")]
@@ -364,6 +375,7 @@ impl AppHandler<Renderer> for App {
         self.events.clear();
 
         // glyphs queued this frame go up in one upload before the pass
+        #[cfg(feature = "text")]
         text_system.flush(renderer);
 
         {
