@@ -16,7 +16,14 @@ use lyon::{
     },
 };
 
-pub use lyon::path::builder::BorderRadii;
+/// Per-corner radii for a rounded path rectangle, in logical points
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BorderRadii {
+    pub top_left: f32,
+    pub top_right: f32,
+    pub bottom_left: f32,
+    pub bottom_right: f32,
+}
 
 const MIN_THICKNESS: f32 = 0.001;
 
@@ -665,16 +672,16 @@ impl<'a> PathBuilder<'a> {
     /// Adds a rounded rectangle to the path, optionally specifying per-corner radii
     pub fn round_rect(mut self, size: Vec2, radii: Option<BorderRadii>) -> Self {
         let rect = Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(size.x, size.y));
-
-        let radii = radii.unwrap_or(BorderRadii {
-            top_left: 0.0,
-            top_right: 0.0,
-            bottom_left: 0.0,
-            bottom_right: 0.0,
-        });
+        let radii = radii.unwrap_or_default();
+        let corners = lyon::path::builder::BorderRadii {
+            top_left: radii.top_left,
+            top_right: radii.top_right,
+            bottom_left: radii.bottom_left,
+            bottom_right: radii.bottom_right,
+        };
 
         self.builder
-            .add_rounded_rectangle(&rect, &radii, Winding::Positive);
+            .add_rounded_rectangle(&rect, &corners, Winding::Positive);
 
         self
     }
