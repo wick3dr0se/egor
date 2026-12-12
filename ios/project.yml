@@ -46,8 +46,9 @@ targets:
           # Xcode puts its own toolchain first on PATH, and the link then fails with
           # `ld: library 'System' not found` (rust-lang/rust#80817)
           export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH:$HOME/.cargo/bin"
-          cargo build --release -p demo_egor_multi_touch --target aarch64-apple-ios-sim
-          cp target/aarch64-apple-ios-sim/release/demo_egor_multi_touch "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+          cargo build --release -p demo_egor_secs_particles --target aarch64-apple-ios-sim
+          # the bin is renamed in its manifest, so the artifact is not the package name
+          cp target/aarch64-apple-ios-sim/release/secs_particles "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
           chmod +x "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
 
 schemes:
