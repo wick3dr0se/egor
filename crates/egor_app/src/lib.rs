@@ -250,6 +250,15 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 };
 
                 self.timer.update();
+                #[cfg(target_os = "ios")]
+                {
+                    use std::sync::atomic::{AtomicU64, Ordering};
+                    static FRAMES: AtomicU64 = AtomicU64::new(0);
+                    let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n % 60 == 1 {
+                        eprintln!("[probe] frame {n} delta {} fps {}", self.timer.delta, self.timer.fps);
+                    }
+                }
                 handler.frame(window, resource, &self.input, &self.timer);
                 self.input.end_frame();
 
