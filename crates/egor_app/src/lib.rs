@@ -215,11 +215,11 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
     /// counts the passes winit makes after the first frame
     #[cfg(target_os = "ios")]
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static TICKS: AtomicU64 = AtomicU64::new(0);
-        let n = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
-        if n <= 120 || n % 60 == 0 {
-            eprintln!("[probe] about_to_wait {n}");
+        // winit never delivers a redraw asked for inside RedrawRequested on ios (winit#3406), and
+        // the poll loop runs this every pass, so the request goes here instead
+        #[cfg(target_os = "ios")]
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 
@@ -273,14 +273,8 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 handler.frame(window, resource, &self.input, &self.timer);
                 self.input.end_frame();
 
+                #[cfg(not(target_os = "ios"))]
                 if self.config.control_flow == ControlFlow::Poll {
-                    #[cfg(target_os = "ios")]
-                    {
-                        use std::sync::atomic::{AtomicU64, Ordering};
-                        static REQS: AtomicU64 = AtomicU64::new(0);
-                        let r = REQS.fetch_add(1, Ordering::Relaxed) + 1;
-                        eprintln!("[probe] request_redraw {r}");
-                    }
                     window.request_redraw();
                 }
             }
