@@ -167,6 +167,14 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
         let window = Arc::new(event_loop.create_window(win_attrs).unwrap());
         self.window = Some(window.clone());
 
+        // ios-sim branch only: what the window reports before anything sizes a surface
+        #[cfg(target_os = "ios")]
+        eprintln!(
+            "[probe] inner_size {:?} scale {}",
+            window.inner_size(),
+            window.scale_factor()
+        );
+
         if let Some((w, h)) = self.config.min_size {
             window.set_min_inner_size(Some(LogicalSize::new(w as f64, h as f64)));
         }
@@ -250,6 +258,9 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 }
             }
             WindowEvent::Resized(size) => {
+                #[cfg(target_os = "ios")]
+                eprintln!("[probe] resized {size:?}");
+
                 if size.width == 0 || size.height == 0 {
                     return;
                 }

@@ -1,0 +1,59 @@
+name: EgorSim
+options:
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    # a build script writes the executable into the bundle, which the Xcode 15 sandbox blocks
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # simulator bundles run unsigned, so no certificate or team is needed
+    CODE_SIGNING_ALLOWED: NO
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+
+targets:
+  EgorSim:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    # no sources on purpose: the script is the only thing that produces the executable,
+    # so Xcode never links or overwrites it
+    settings:
+      base:
+        PRODUCT_NAME: EgorSim
+        PRODUCT_BUNDLE_IDENTIFIER: com.wick3dr0se.egorsim
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        # an empty launch screen keeps the app out of the legacy letterboxed window
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    preBuildScripts:
+      - name: cargo build and place the binary
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euxo pipefail
+          cd "$SRCROOT/.."
+          # Xcode puts its own toolchain first on PATH, and the link then fails with
+          # `ld: library 'System' not found` (rust-lang/rust#80817)
+          export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH:$HOME/.cargo/bin"
+          cargo build --release -p demo_egor_multi_touch --target aarch64-apple-ios-sim
+          cp target/aarch64-apple-ios-sim/release/demo_egor_multi_touch "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+          chmod +x "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+
+schemes:
+  EgorSim:
+    build:
+      targets:
+        EgorSim: all
+    run:
+      config: Release

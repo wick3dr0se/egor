@@ -269,6 +269,8 @@ impl AppHandler<Renderer> for App {
 
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
         let size = window.inner_size();
+        #[cfg(target_os = "ios")]
+        eprintln!("[probe] surface seeded from inner_size {size:?}");
         let (w, h) = surface_size(size.width, size.height);
         let renderer = Renderer::new(window.clone(), self.memory_hints).await;
         self.backbuffer = Some(Backbuffer::new(

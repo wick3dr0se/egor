@@ -1,0 +1,105 @@
+name: ios-sim
+
+# never merged: push the branch, read the artifact, delete the branch and the run.
+# workflow_dispatch is not an option because the file is not on the default branch.
+on:
+  push:
+    branches: ["ios-sim"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  simulator:
+    name: Simulator frame
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -list -project EgorSim.xcodeproj
+
+      - name: Pick the newest simulator
+        id: sim
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, subprocess
+
+          raw = subprocess.run(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"],
+              capture_output=True, text=True, check=True,
+          ).stdout
+          devices = json.loads(raw)["devices"]
+
+          def version(key):
+              tail = key.split("iOS-")[-1]
+              return tuple(int(part) for part in tail.split("-") if part.isdigit())
+
+          # a notched profile, so the safe area is inset and inner_size has something to disagree with
+          prefer = ["iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro", "iPhone 15"]
+          for key in sorted((k for k in devices if "iOS-" in k), key=version, reverse=True):
+              here = [d for d in devices[key] if d.get("isAvailable")]
+              match = [d for d in here if d["name"] in prefer]
+              match.sort(key=lambda d: prefer.index(d["name"]))
+              if not match:
+                  match = [d for d in here if d["name"].startswith("iPhone")]
+              if match:
+                  print("name=" + match[0]["name"])
+                  print("os=" + ".".join(str(p) for p in version(key)))
+                  print("udid=" + match[0]["udid"])
+                  break
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          xcodebuild -project EgorSim.xcodeproj -scheme EgorSim -configuration Release \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }},OS=${{ steps.sim.outputs.os }}" \
+            -derivedDataPath build \
+            build
+
+      - name: Boot, install, launch
+        run: |
+          device="${{ steps.sim.outputs.udid }}"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl list devices booted
+          app="ios/build/Build/Products/Release-iphonesimulator/EgorSim.app"
+          ls -l "$app"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch --console-pty "$device" com.wick3dr0se.egorsim > console.log 2>&1 &
+          sleep 5
+          xcrun simctl io "$device" screenshot ios-screenshot.png
+          sips -g pixelWidth -g pixelHeight ios-screenshot.png
+          echo "--- console ---"
+          cat console.log
+
+      - name: Log if nothing rendered
+        if: always()
+        run: |
+          device="${{ steps.sim.outputs.udid }}"
+          xcrun simctl spawn "$device" log show --last 3m \
+            --predicate 'process == "EgorSim"' --info --debug | tail -300 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshot
+          path: |
+            ios-screenshot.png
+            console.log
