@@ -44,6 +44,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Test & builds demos
         run: cargo test --workspace --exclude xtask --all-targets --features "log ui hot_reload" --locked
+      - name: Check the ios target
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo check -p egor -p egor_render -p egor_app --target aarch64-apple-ios --locked
+          cargo check -p egor -p egor_render -p egor_app --no-default-features --target aarch64-apple-ios --locked
   fmt:
     name: Check format
     runs-on: ubuntu-latest
