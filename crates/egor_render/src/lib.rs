@@ -312,13 +312,25 @@ impl Renderer {
         }
     }
 
-    /// Returns a reference to the underlying wgpu `Instance`
-    pub fn instance(&self) -> &Instance {
-        &self.gpu.instance
-    }
-    /// Returns a reference to the underlying wgpu `Adapter`
-    pub fn adapter(&self) -> &Adapter {
-        &self.gpu.adapter
+    /// Builds the swapchain this renderer draws into on `window`
+    ///
+    /// The renderer owns the instance & adapter, so a caller never has to reach for them
+    pub fn create_backbuffer(
+        &self,
+        window: impl Into<SurfaceTarget<'static>> + WindowHandle,
+        w: u32,
+        h: u32,
+        vsync: bool,
+    ) -> target::Backbuffer {
+        target::Backbuffer::new(
+            &self.gpu.instance,
+            &self.gpu.adapter,
+            &self.gpu.device,
+            window,
+            w,
+            h,
+            vsync,
+        )
     }
     /// Returns a reference to the underlying wgpu `Device`
     pub fn device(&self) -> &Device {

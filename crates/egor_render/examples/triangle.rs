@@ -28,14 +28,7 @@ impl ApplicationHandler for MinimalApp {
         let size = window.inner_size();
 
         let renderer = pollster::block_on(Renderer::new(window.clone(), MemoryHints::Performance));
-        let backbuffer = Backbuffer::new(
-            renderer.instance(),
-            renderer.adapter(),
-            renderer.device(),
-            window.clone(),
-            size.width,
-            size.height,
-        );
+        let backbuffer = renderer.create_backbuffer(window.clone(), size.width, size.height, true);
 
         self.window = Some(window);
         self.renderer = Some(renderer);

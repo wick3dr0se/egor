@@ -238,6 +238,13 @@ impl App {
         let config = self.config.take().unwrap();
         AppRunner::new(self, config).run();
     }
+
+    /// The one place a surface is built, on the first frame and on every resume after one
+    fn create_backbuffer(renderer: &Renderer, window: Arc<Window>, vsync: bool) -> Backbuffer {
+        let size = window.inner_size();
+        let (w, h) = surface_size(size.width, size.height);
+        renderer.create_backbuffer(window, w, h, vsync)
+    }
 }
 
 impl AppHandler<Renderer> for App {
@@ -268,17 +275,8 @@ impl AppHandler<Renderer> for App {
     }
 
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
-        let size = window.inner_size();
-        let (w, h) = surface_size(size.width, size.height);
         let renderer = Renderer::new(window.clone(), self.memory_hints).await;
-        self.backbuffer = Some(Backbuffer::new(
-            renderer.instance(),
-            renderer.adapter(),
-            renderer.device(),
-            window,
-            w,
-            h,
-        ));
+        self.backbuffer = Some(Self::create_backbuffer(&renderer, window, self.vsync));
         renderer
     }
 
@@ -289,14 +287,10 @@ impl AppHandler<Renderer> for App {
             self.text_system = Some(TextSystem::new());
         }
 
-        let device = renderer.device();
-        self.backbuffer
-            .as_mut()
-            .unwrap()
-            .set_vsync(device, self.vsync);
         // egui is the only thing that needs the format
         #[cfg(feature = "ui")]
         {
+            let device = renderer.device();
             let format = self.backbuffer.as_ref().unwrap().format();
             self.egui = Some(EguiRenderer::new(device, format, window));
         }
@@ -427,19 +421,7 @@ impl AppHandler<Renderer> for App {
     }
 
     fn resumed(&mut self, window: Arc<Window>, renderer: &mut Renderer) {
-        let size = window.inner_size();
-        let (w, h) = surface_size(size.width, size.height);
-        let device = renderer.device();
-        let mut backbuffer = Backbuffer::new(
-            renderer.instance(),
-            renderer.adapter(),
-            device,
-            window,
-            w,
-            h,
-        );
-        backbuffer.set_vsync(device, self.vsync);
-        self.backbuffer = Some(backbuffer);
+        self.backbuffer = Some(Self::create_backbuffer(renderer, window, self.vsync));
     }
 }
 

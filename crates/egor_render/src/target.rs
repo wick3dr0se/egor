@@ -23,18 +23,19 @@ pub struct Backbuffer {
 }
 
 impl Backbuffer {
-    pub fn new(
+    pub(crate) fn new(
         instance: &Instance,
         adapter: &Adapter,
         device: &Device,
         window: impl Into<SurfaceTarget<'static>> + WindowHandle,
         w: u32,
         h: u32,
+        vsync: bool,
     ) -> Self {
         let surface = instance.create_surface(window).unwrap();
         let (w, h) = fit_to_limits(device, w, h);
         let mut config = surface.get_default_config(adapter, w, h).unwrap();
-        config.present_mode = PresentMode::AutoVsync;
+        config.present_mode = present_mode(vsync);
         surface.configure(device, &config);
         Self { surface, config }
     }
@@ -84,12 +85,16 @@ impl Backbuffer {
     }
 
     pub fn set_vsync(&mut self, device: &Device, on: bool) {
-        self.config.present_mode = if on {
-            PresentMode::Fifo
-        } else {
-            PresentMode::AutoNoVsync
-        };
+        self.config.present_mode = present_mode(on);
         self.surface.configure(device, &self.config);
+    }
+}
+
+fn present_mode(vsync: bool) -> PresentMode {
+    if vsync {
+        PresentMode::Fifo
+    } else {
+        PresentMode::AutoNoVsync
     }
 }
 
