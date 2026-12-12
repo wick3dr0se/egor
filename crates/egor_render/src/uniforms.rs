@@ -1,12 +1,11 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, BufferUsages, Device, Queue,
     ShaderStages,
     util::{BufferInitDescriptor, DeviceExt},
 };
+
+use crate::Pending;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -30,14 +29,14 @@ impl Default for CameraUniform {
 /// A uniform buffer bound to a custom shader, released when it is dropped
 pub struct Uniform {
     id: usize,
-    freed: Rc<RefCell<Vec<usize>>>,
+    freed: Pending<usize>,
 }
 
 impl Uniform {
-    pub(crate) fn new(id: usize, freed: &Rc<RefCell<Vec<usize>>>) -> Self {
+    pub(crate) fn new(id: usize, freed: &Pending<usize>) -> Self {
         Self {
             id,
-            freed: Rc::clone(freed),
+            freed: freed.clone(),
         }
     }
 
@@ -50,7 +49,7 @@ impl Drop for Uniform {
     fn drop(&mut self) {
         // the renderer takes these at the end of the frame, so a draw queued in the
         // same frame still binds its uniform
-        self.freed.borrow_mut().push(self.id);
+        self.freed.push(self.id);
     }
 }
 
@@ -64,7 +63,7 @@ pub(crate) struct Uniforms {
     store: Vec<Option<UniformEntry>>,
     free: Vec<usize>,
     /// Uniforms whose handles were dropped, freed once this frame's draws are submitted
-    pending: Rc<RefCell<Vec<usize>>>,
+    pending: Pending<usize>,
 }
 
 impl Uniforms {
@@ -87,7 +86,7 @@ impl Uniforms {
             layout,
             store: Vec::new(),
             free: Vec::new(),
-            pending: Rc::new(RefCell::new(Vec::new())),
+            pending: Pending::new(),
         }
     }
 
@@ -143,8 +142,7 @@ impl Uniforms {
     ///
     /// Called after the frame is submitted, so a draw bound in it still resolves
     pub fn free_pending(&mut self) {
-        let pending: Vec<usize> = self.pending.borrow_mut().drain(..).collect();
-        for id in pending {
+        for id in self.pending.drain() {
             if self
                 .store
                 .get_mut(id)

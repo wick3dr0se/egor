@@ -66,7 +66,7 @@ impl ApplicationHandler for MinimalApp {
                     }
 
                     {
-                        let mut r_pass = r.begin_render_pass(
+                        let mut r_pass = Renderer::begin_render_pass(
                             &mut frame.encoder,
                             &frame.view,
                             [0.0, 0.0, 0.0, 1.0],

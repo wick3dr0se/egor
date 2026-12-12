@@ -1,6 +1,3 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use wgpu::{
     AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, Device,
@@ -10,7 +7,7 @@ use wgpu::{
     TextureView, TextureViewDimension,
 };
 
-use crate::TextureRegion;
+use crate::{Pending, TextureRegion};
 
 /// How a texture is sampled when a texel does not land on a pixel centre
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,14 +246,14 @@ pub struct TextureId {
 /// stale handle is a compile error rather than a frame drawn with the wrong image.
 pub struct Texture {
     id: TextureId,
-    freed: Rc<RefCell<Vec<TextureId>>>,
+    freed: Pending<TextureId>,
 }
 
 impl Texture {
-    pub(crate) fn new(id: TextureId, freed: &Rc<RefCell<Vec<TextureId>>>) -> Self {
+    pub(crate) fn new(id: TextureId, freed: &Pending<TextureId>) -> Self {
         Self {
             id,
-            freed: Rc::clone(freed),
+            freed: freed.clone(),
         }
     }
 
@@ -270,7 +267,7 @@ impl Drop for Texture {
     fn drop(&mut self) {
         // the renderer takes these at the end of the frame, so a draw queued in the
         // same frame still resolves its texture
-        self.freed.borrow_mut().push(self.id);
+        self.freed.push(self.id);
     }
 }
 
@@ -286,7 +283,7 @@ pub(crate) struct Textures {
     slots: Vec<Slot>,
     free: Vec<u32>,
     /// Entries whose handles were dropped, freed once this frame's draws are submitted
-    pending: Rc<RefCell<Vec<TextureId>>>,
+    pending: Pending<TextureId>,
 }
 
 impl Textures {
@@ -323,7 +320,7 @@ impl Textures {
             default_texture,
             slots: Vec::new(),
             free: Vec::new(),
-            pending: Rc::new(RefCell::new(Vec::new())),
+            pending: Pending::new(),
         }
     }
 
@@ -336,8 +333,7 @@ impl Textures {
     ///
     /// Called after the frame is submitted, so a batch drawn in it still resolves
     pub fn free_pending(&mut self) {
-        let pending: Vec<TextureId> = self.pending.borrow_mut().drain(..).collect();
-        for id in pending {
+        for id in self.pending.drain() {
             self.free(id);
         }
     }

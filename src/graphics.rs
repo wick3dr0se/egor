@@ -210,9 +210,6 @@ impl<'a> Graphics<'a> {
                 clear_color: [0.0, 0.0, 0.0, 1.0],
             };
 
-            // The offscreen pass has its own target dimensions; scissor resets use them
-            offscreen_gfx.renderer.set_target_size(w, h);
-
             render_fn(&mut offscreen_gfx);
             offscreen_gfx.upload_camera();
             offscreen_gfx.clear_color
@@ -224,31 +221,11 @@ impl<'a> Graphics<'a> {
 
         let mut geometry = offscreen_batch.take();
 
-        let mut encoder = self
-            .renderer
-            .device()
-            .create_command_encoder(&Default::default());
-
-        {
-            let mut r_pass =
-                self.renderer
-                    .begin_render_pass(&mut encoder, target.render_view(), clear);
-
-            for (key, batch) in &mut geometry {
-                self.renderer.draw_batch(&mut r_pass, batch, *key);
-            }
-        }
-
-        target.copy_to_sample(&mut encoder);
-
-        let _ = self.renderer.queue().submit(Some(encoder.finish()));
+        self.renderer
+            .render_offscreen_pass(target, &mut geometry, clear);
 
         let spares = offscreen_batch.into_spares(geometry);
         target.keep_spare_batches(spares, max_verts, max_indices);
-
-        // Restore the main target size for the remainder of the frame
-        let (mw, mh) = self.physical;
-        self.renderer.set_target_size(mw, mh);
     }
 
     pub(crate) fn set_physical_size(&mut self, w: u32, h: u32) {

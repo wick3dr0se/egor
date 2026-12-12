@@ -1,6 +1,3 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use wgpu::{
     BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BlendState,
     BufferBindingType, ColorTargetState, ColorWrites, Device, FragmentState,
@@ -9,7 +6,7 @@ use wgpu::{
     TextureViewDimension, VertexState, include_wgsl,
 };
 
-use crate::{instance::Instance, uniforms::Uniform, vertex::Vertex};
+use crate::{Pending, instance::Instance, uniforms::Uniform, vertex::Vertex};
 
 /// The identity of a shader, used by batching
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -18,14 +15,14 @@ pub struct ShaderId(u32);
 /// A custom pipeline built from WGSL, released when it is dropped
 pub struct Shader {
     id: ShaderId,
-    freed: Rc<RefCell<Vec<ShaderId>>>,
+    freed: Pending<ShaderId>,
 }
 
 impl Shader {
-    pub(crate) fn new(id: ShaderId, freed: &Rc<RefCell<Vec<ShaderId>>>) -> Self {
+    pub(crate) fn new(id: ShaderId, freed: &Pending<ShaderId>) -> Self {
         Self {
             id,
-            freed: Rc::clone(freed),
+            freed: freed.clone(),
         }
     }
 
@@ -39,7 +36,7 @@ impl Drop for Shader {
     fn drop(&mut self) {
         // the renderer takes these at the end of the frame, so a draw queued in the
         // same frame still resolves its pipeline
-        self.freed.borrow_mut().push(self.id);
+        self.freed.push(self.id);
     }
 }
 
@@ -59,7 +56,7 @@ pub(crate) struct Pipelines {
     custom: Vec<Option<CustomPipeline>>,
     free: Vec<u32>,
     /// Pipelines whose handles were dropped, freed once this frame's draws are submitted
-    pending: Rc<RefCell<Vec<ShaderId>>>,
+    pending: Pending<ShaderId>,
     texture_layout: BindGroupLayout,
     pub camera_layout: BindGroupLayout,
 }
@@ -77,7 +74,7 @@ impl Pipelines {
             primitive,
             custom: Vec::new(),
             free: Vec::new(),
-            pending: Rc::new(RefCell::new(Vec::new())),
+            pending: Pending::new(),
             texture_layout,
             camera_layout,
         }
@@ -133,8 +130,7 @@ impl Pipelines {
     ///
     /// Called after the frame is submitted, so a batch drawn in it still resolves
     pub fn free_pending(&mut self) {
-        let pending: Vec<ShaderId> = self.pending.borrow_mut().drain(..).collect();
-        for id in pending {
+        for id in self.pending.drain() {
             if let Some(slot) = self.custom.get_mut(id.0 as usize) {
                 *slot = None;
                 self.free.push(id.0);

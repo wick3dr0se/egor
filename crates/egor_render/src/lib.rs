@@ -55,6 +55,26 @@ use crate::{
     vertex::{QUAD_INDICES, QUAD_VERTICES},
 };
 
+/// The queue a dropped handle writes its id into, drained once the frame is submitted
+///
+/// A handle outlives the call that made it, so it needs a queue it can reach on drop
+#[derive(Clone)]
+pub(crate) struct Pending<T>(std::rc::Rc<std::cell::RefCell<Vec<T>>>);
+
+impl<T> Pending<T> {
+    pub(crate) fn new() -> Self {
+        Self(Default::default())
+    }
+
+    pub(crate) fn drain(&self) -> Vec<T> {
+        self.0.borrow_mut().drain(..).collect()
+    }
+
+    pub(crate) fn push(&self, id: T) {
+        self.0.borrow_mut().push(id);
+    }
+}
+
 pub(crate) struct Gpu {
     pub instance: Instance,
     pub adapter: Adapter,
@@ -126,7 +146,7 @@ pub struct Renderer {
     camera_buffer: Buffer,
     screen_bind_group: BindGroup,
     screen_buffer: Buffer,
-    target_size: std::cell::Cell<(u32, u32)>,
+    target_size: (u32, u32),
     surface_format: TextureFormat,
     uniforms: Uniforms,
     textures: Textures,
@@ -214,7 +234,7 @@ impl Renderer {
                 .await
                 .ok()?;
 
-            let renderer = Self::assemble(
+            let mut renderer = Self::assemble(
                 Gpu {
                     instance,
                     adapter,
@@ -305,7 +325,7 @@ impl Renderer {
             camera_buffer,
             screen_bind_group,
             screen_buffer,
-            target_size: std::cell::Cell::new((1, 1)),
+            target_size: (1, 1),
             surface_format,
             uniforms,
             textures,
@@ -364,6 +384,33 @@ impl Renderer {
         self.textures.free_pending();
         self.pipelines.free_pending();
         self.uniforms.free_pending();
+    }
+
+    /// Encodes one pass over an offscreen target and submits it
+    ///
+    /// An offscreen pass runs inside the frame that asked for it, so it keeps an encoder
+    /// of its own instead of the frame's, and it clips against its own size until it ends
+    pub fn render_offscreen_pass(
+        &mut self,
+        target: &mut OffscreenTarget,
+        geometry: &mut [(BatchKey, GeometryBatch)],
+        clear: [f64; 4],
+    ) {
+        let previous = self.target_size;
+        let (w, h) = target.size();
+        self.set_target_size(w, h);
+
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = Self::begin_render_pass(&mut encoder, target.render_view(), clear);
+            for (key, batch) in geometry {
+                self.draw_batch(&mut pass, batch, *key);
+            }
+        }
+        target.copy_to_sample(&mut encoder);
+        let _ = self.gpu.queue.submit(Some(encoder.finish()));
+
+        self.set_target_size(previous.0, previous.1);
     }
 
     /// Copies an offscreen target back as RGBA8 rows, top row first
@@ -439,7 +486,6 @@ impl Renderer {
     /// The color travels with the pass, so an offscreen target and the window each
     /// clear to their own color.
     pub fn begin_render_pass<'a>(
-        &'a self,
         encoder: &'a mut CommandEncoder,
         view: &'a TextureView,
         clear: [f64; 4],
@@ -519,7 +565,7 @@ impl Renderer {
     ///
     /// `None` resets it to the full target size (tracked via [`Self::set_target_size`]).
     pub fn set_scissor(&self, r_pass: &mut RenderPass<'_>, clip: Option<ClipRect>) {
-        let (tw, th) = self.target_size.get();
+        let (tw, th) = self.target_size;
         let rect = clip.unwrap_or(ClipRect::new(0, 0, tw.max(1), th.max(1)));
         // Clamp into the target; a zero-area scissor is invalid so keep at least 1px
         let x = rect.x.min(tw);
@@ -530,8 +576,8 @@ impl Renderer {
     }
 
     /// Records the current target size so [`Self::set_scissor`] can reset to full
-    pub fn set_target_size(&self, width: u32, height: u32) {
-        self.target_size.set((width, height));
+    pub fn set_target_size(&mut self, width: u32, height: u32) {
+        self.target_size = (width, height);
     }
 
     /// Uploads the given view-projection matrix to the GPU for use in vertex transforms

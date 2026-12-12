@@ -218,11 +218,15 @@ impl OffscreenTarget {
         &self.render_texture
     }
 
+    /// The attachment draws go into, for a caller running its own pass over it
     pub fn render_view(&self) -> &TextureView {
         &self.render_view
     }
 
     /// Copy render texture into sample texture so it can be sampled
+    ///
+    /// A caller that drew into [`Self::render_view`] itself needs this before
+    /// [`Self::texture`] reads the result, since sampling reads the second texture
     pub fn copy_to_sample(&self, encoder: &mut CommandEncoder) {
         encoder.copy_texture_to_texture(
             self.render_texture.as_image_copy(),
@@ -242,7 +246,7 @@ impl RenderTarget for OffscreenTarget {
     }
 
     fn size(&self) -> (u32, u32) {
-        self.size()
+        (self.width, self.height)
     }
 
     fn acquire(&mut self, _: &Device) -> Option<(TextureView, Presentable)> {

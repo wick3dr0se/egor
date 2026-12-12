@@ -373,7 +373,7 @@ impl AppHandler<Renderer> for App {
         text_system.flush(renderer);
 
         {
-            let mut r_pass = renderer.begin_render_pass(&mut frame.encoder, &frame.view, clear);
+            let mut r_pass = Renderer::begin_render_pass(&mut frame.encoder, &frame.view, clear);
 
             // Lower layers first; the key only decides what can be merged.
             self.batches.sort_layers();
