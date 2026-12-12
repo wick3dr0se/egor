@@ -212,6 +212,17 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
         self.dispatch(event_loop, event);
     }
 
+    /// counts the passes winit makes after the first frame
+    #[cfg(target_os = "ios")]
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static TICKS: AtomicU64 = AtomicU64::new(0);
+        let n = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+        if n <= 120 || n % 60 == 0 {
+            eprintln!("[probe] about_to_wait {n}");
+        }
+    }
+
     fn user_event(&mut self, _: &ActiveEventLoop, (mut resource, mut handler): (R, H)) {
         let Some(window) = &self.window else { return };
 
@@ -263,6 +274,13 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 self.input.end_frame();
 
                 if self.config.control_flow == ControlFlow::Poll {
+                    #[cfg(target_os = "ios")]
+                    {
+                        use std::sync::atomic::{AtomicU64, Ordering};
+                        static REQS: AtomicU64 = AtomicU64::new(0);
+                        let r = REQS.fetch_add(1, Ordering::Relaxed) + 1;
+                        eprintln!("[probe] request_redraw {r}");
+                    }
                     window.request_redraw();
                 }
             }
