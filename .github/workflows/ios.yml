@@ -91,8 +91,17 @@ jobs:
           app="ios/build/Build/Products/Release-iphonesimulator/EgorSim.app"
           ls -l "$app"
           xcrun simctl install "$device" "$app"
-          xcrun simctl launch --console-pty "$device" com.wick3dr0se.egorsim > console.log 2>&1 &
-          sleep 5
+          # a run that boots through a data migration can swallow the launch, so retry until
+          # the app actually writes its first line
+          for attempt in 1 2 3; do
+            xcrun simctl launch --console-pty "$device" com.wick3dr0se.egorsim > console.log 2>&1 &
+            sleep 6
+            if [ -s console.log ]; then break; fi
+            echo "no output on attempt $attempt, relaunching"
+            xcrun simctl terminate "$device" com.wick3dr0se.egorsim || true
+            sleep 3
+          done
+          sleep 4
           xcrun simctl io "$device" screenshot ios-screenshot.png
           sips -g pixelWidth -g pixelHeight ios-screenshot.png
           echo "--- console ---"
