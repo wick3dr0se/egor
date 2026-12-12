@@ -12,10 +12,19 @@ env:
 jobs:
   simulator:
     name: Simulator frame
-    runs-on: macos-14
+    # macos-14 was retired on 2 Nov 2026 and a job naming it is cancelled at 0s
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the runner
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          # the sim build is arm64 only, so a non-arm64 host cannot run it
+          test "$(uname -m)" = arm64
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -49,7 +58,7 @@ jobs:
               return tuple(int(part) for part in tail.split("-") if part.isdigit())
 
           # a notched profile, so the safe area is inset and inner_size has something to disagree with
-          prefer = ["iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro", "iPhone 15"]
+          prefer = ["iPhone 17 Pro", "iPhone 17", "iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro", "iPhone 15"]
           for key in sorted((k for k in devices if "iOS-" in k), key=version, reverse=True):
               here = [d for d in devices[key] if d.get("isAvailable")]
               match = [d for d in here if d["name"] in prefer]
