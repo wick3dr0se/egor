@@ -39,6 +39,7 @@
 | Linux      | Vulkan, OpenGL           | ✅ Stable  |
 | Web (WASM) | WebGPU, WebGL2           | ✅ Stable  |
 | Android    | Vulkan, OpenGL           | ✅ Working |
+| iOS        | Metal                    | ✅ Working |
 
 ## Getting Started
 
@@ -144,6 +145,32 @@ Build with `xbuild`
 
 ```bash
 x build
+```
+
+### Running an iOS Build
+
+**Setup**
+
+iOS runs the binary itself, so `fn main()` is the app's entry; winit calls `UIApplicationMain` from the event loop when it runs.
+
+Add the target for the device and the simulator one on an arm64 mac:
+
+```bash
+rustup target add aarch64-apple-ios
+rustup target add aarch64-apple-ios-sim
+```
+
+Egor defers iOS toolchain setup to Xcode. An iOS app is a bundle whose executable is the binary cargo builds, so build for the target and copy it in:
+
+```bash
+cargo build --release --target aarch64-apple-ios-sim
+```
+
+The bundle needs an `Info.plist` naming that binary as `CFBundleExecutable`, with a `CFBundleIdentifier` and an empty `UILaunchScreen`. A simulator bundle installs unsigned; a device build needs a signing identity and a provisioning profile.
+
+```bash
+xcrun simctl install booted YourApp.app
+xcrun simctl launch --console-pty booted com.example.yourapp
 ```
 
 ### Try Out Subsecond Hot-reloading
