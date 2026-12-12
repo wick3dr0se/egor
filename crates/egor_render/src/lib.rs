@@ -154,11 +154,17 @@ impl Renderer {
             .await
             .unwrap();
 
+        // metal reports 15 inter-stage shader variables for a simulator device, below the
+        // webgpu default of 16, so asking for the defaults fails device creation outright
+        #[cfg(target_arch = "wasm32")]
+        let required_limits =
+            wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        #[cfg(not(target_arch = "wasm32"))]
+        let required_limits = adapter.limits();
+
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
-                #[cfg(target_arch = "wasm32")]
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits,
                 memory_hints: memory_hints.into(),
                 ..Default::default()
             })
