@@ -216,6 +216,14 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
         self.resource = Some(resource);
         self.handler = Some(handler);
     }
+
+    /// ios drops a redraw asked for inside `RedrawRequested`, so the next frame is asked for here
+    #[cfg(target_os = "ios")]
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
 }
 
 impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
@@ -245,6 +253,7 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 handler.frame(window, resource, &self.input, &self.timer);
                 self.input.end_frame();
 
+                #[cfg(not(target_os = "ios"))]
                 if self.config.control_flow == ControlFlow::Poll {
                     window.request_redraw();
                 }
