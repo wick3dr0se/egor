@@ -2,7 +2,7 @@
 <h1>egor</h1>
 <p>A dead simple cross-platform 2D graphics engine</p>
 
-![Screenshot](media/ss.png)
+![Demos](media/demos.gif)
 
 <a href="https://crates.io/crates/egor"><img src="https://img.shields.io/crates/v/egor?style=flat-square&color=fc8d62&logo=rust"></a>
 <a href='#'><img src="https://img.shields.io/badge/Maintained%3F-Yes-green.svg?style=flat-square&labelColor=232329&color=5277C3"></img></a>  
@@ -49,23 +49,14 @@ Add **egor** to your project:
 cargo add egor
 ```
 
-Example:
+Simple example:
 
 ```rust
-let mut position = Vec2::ZERO;
-
-App::new()
-    .title("Egor Stateful Rectangle")
-    .run(move |FrameContext { gfx, input, timer, .. } | {
-        let dx = input.key_held(KeyCode::ArrowRight) as i8
-            - input.key_held(KeyCode::ArrowLeft) as i8;
-        let dy =
-            input.key_held(KeyCode::ArrowDown) as i8 - input.key_held(KeyCode::ArrowUp) as i8;
-
-        position += vec2(dx as f32, dy as f32) * 100.0 * timer.delta;
-
-        gfx.rect().at(position).color(Color::RED);
-    })
+fn main() {
+    App::new().run(|FrameContext { gfx, .. }| {
+        gfx.rect().at(vec2(150.0, 100.0)).size(vec2(200.0, 120.0)).color(Color::RED);
+    });
+}
 ```
 
 For full documentation see the [official docs](https://docs.rs/egor/latest)
@@ -261,6 +252,15 @@ Run any demo with (see `--help` usage) xtask:
 cargo xtask run <demo>
 ```
 
+## Made with egor
+
+- **[logic-paint](https://github.com/EdgeCaseBerg/logic-paint):** a picross game, with write-ups on [building it](https://peetseater.space/blag/2026-02-28-egor-paint-twenty-games-challenge) and [its level editor](https://peetseater.space/blag/2026-03-08-nonogram-nonsense-for-logic-paint)
+- **[dyrah](https://github.com/open-source-force/dyrah):** a Tibia-like MORPG
+- **[egor_editor](https://github.com/wick3dr0se/egor_editor):** a scene editor and level design tool
+- **[minesweeper](https://github.com/markusmueller73/Minesweeper):** a minesweeper clone, with translations
+- **[egor_sokoban](https://github.com/puppysh43/egor_sokoban):** a sokoban ported over from macroquad
+- **[egor_bunny_mmo](https://github.com/ValorZard/egor_bunny_mmo):** an MMO client and server, over QUIC
+
 ## Contributing
 
 **egor** is moving fast. Before opening a PR or submitting a change, please read [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -269,4 +269,4 @@ Check out some [issues](https://github.com/wick3dr0se/egor/issues), open a new o
 
 ---
 
-**egor** is maintained with ❤️ by [Open Source Force](https://github.com/opensource-force)
+**egor** is maintained with ❤️ by [Open Source Force](https://github.com/open-source-force)
