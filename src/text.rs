@@ -5,14 +5,13 @@ use cosmic_text::{
     SwashImage, Weight,
 };
 use egor_render::{
-    Renderer, Space, Texture, TextureFilter, TextureId, TextureRegion, batch::BatchKey,
+    Renderer, Space, Texture, TextureFilter, TextureId, TextureRegion,
+    batch::{BatchKey, BatchList},
     instance::Instance,
 };
 use glam::{Mat2, Vec2};
 
-use crate::{
-    camera::Camera, color::Color, graphics::to_clip_rect, math::Rect, primitives::BatchList,
-};
+use crate::{camera::Camera, color::Color, graphics::to_clip_rect, math::Rect};
 
 /// Side length of the square glyph atlas, in pixels
 const ATLAS_SIZE: u32 = 2048;

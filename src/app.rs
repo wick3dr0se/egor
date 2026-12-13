@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use crate::graphics::Graphics;
 #[cfg(feature = "text")]
 use crate::text::TextSystem;
-use crate::{graphics::Graphics, primitives::BatchList};
+use egor_render::batch::BatchList;
 
 #[cfg(feature = "ui")]
 use crate::ui::EguiRenderer;
@@ -239,8 +240,8 @@ impl App {
         AppRunner::new(self, config).run();
     }
 
-    /// The one place a surface is built, on the first frame and on every resume after one
-    fn create_backbuffer(renderer: &Renderer, window: Arc<Window>, vsync: bool) -> Backbuffer {
+    /// The one place a window's surface is built, on the first frame and on every resume after one
+    fn window_surface(renderer: &Renderer, window: Arc<Window>, vsync: bool) -> Backbuffer {
         let size = window.inner_size();
         let (w, h) = surface_size(size.width, size.height);
         renderer.create_backbuffer(window, w, h, vsync)
@@ -276,7 +277,7 @@ impl AppHandler<Renderer> for App {
 
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
         let renderer = Renderer::new(window.clone(), self.memory_hints).await;
-        self.backbuffer = Some(Self::create_backbuffer(&renderer, window, self.vsync));
+        self.backbuffer = Some(Self::window_surface(&renderer, window, self.vsync));
         renderer
     }
 
@@ -375,11 +376,7 @@ impl AppHandler<Renderer> for App {
         {
             let mut r_pass = Renderer::begin_render_pass(&mut frame.encoder, &frame.view, clear);
 
-            // Lower layers first; the key only decides what can be merged.
-            self.batches.sort_layers();
-            for (key, batch) in self.batches.iter_mut() {
-                renderer.draw_batch(&mut r_pass, batch, key);
-            }
+            self.batches.draw(renderer, &mut r_pass);
         }
 
         self.batches.reset();
@@ -421,7 +418,7 @@ impl AppHandler<Renderer> for App {
     }
 
     fn resumed(&mut self, window: Arc<Window>, renderer: &mut Renderer) {
-        self.backbuffer = Some(Self::create_backbuffer(renderer, window, self.vsync));
+        self.backbuffer = Some(Self::window_surface(renderer, window, self.vsync));
     }
 }
 

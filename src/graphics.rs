@@ -1,7 +1,7 @@
 use egor_render::{
     ClipRect, MemoryHints, Renderer, Shader, ShaderId, Space, Texture, TextureFilter,
     TextureFormat, Uniform,
-    batch::{BatchKey, GeometryBatch},
+    batch::{BatchKey, BatchList, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
 };
 use glam::Vec2;
@@ -13,7 +13,7 @@ use crate::{
     camera::Camera,
     color::Color,
     math::Rect,
-    primitives::{BatchList, PolygonBuilder, PolylineBuilder, RectangleBuilder},
+    primitives::{PolygonBuilder, PolylineBuilder, RectangleBuilder},
 };
 
 /// Renders one frame with no window and returns it as RGBA8 pixels
@@ -485,7 +485,7 @@ mod tests {
                     .texture(target.texture());
             }
             assert_eq!(
-                gfx.batches.iter_mut().count(),
+                gfx.batches.len(),
                 1,
                 "one target split into more than one batch"
             );
