@@ -38,6 +38,12 @@ impl Color {
     pub const BLUE: Color = Self {
         inner: AlphaColor::new([0., 0., 1., 1.]),
     };
+
+    /// The color as sRGB bytes, which is what the font stack records
+    #[cfg(feature = "text")]
+    pub(crate) fn to_rgba8(self) -> [u8; 4] {
+        self.inner.to_rgba8().to_u8_array()
+    }
 }
 
 // Convert Color to an array of f64s
@@ -45,14 +51,5 @@ impl From<Color> for [f64; 4] {
     fn from(value: Color) -> Self {
         let [r, g, b, a] = value.components();
         [r as f64, g as f64, b as f64, a as f64]
-    }
-}
-
-// Convert Color to cosmic_text::Color (u8 RGBA)
-#[cfg(feature = "text")]
-impl From<Color> for cosmic_text::Color {
-    fn from(value: Color) -> Self {
-        let [r, g, b, a] = value.inner.to_rgba8().to_u8_array();
-        cosmic_text::Color::rgba(r, g, b, a)
     }
 }

@@ -829,7 +829,6 @@ name = "egor"
 version = "0.14.0"
 dependencies = [
  "color",
- "cosmic-text",
  "dioxus-devtools",
  "egor_app",
  "egor_render",
@@ -861,6 +860,7 @@ name = "egor_render"
 version = "0.14.0"
 dependencies = [
  "bytemuck",
+ "cosmic-text",
  "image",
  "log",
  "pollster",

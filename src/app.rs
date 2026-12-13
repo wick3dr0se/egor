@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::graphics::Graphics;
-#[cfg(feature = "text")]
-use crate::text::TextSystem;
 use egor_render::batch::BatchList;
+#[cfg(feature = "text")]
+use egor_render::text::TextSystem;
 
 #[cfg(feature = "ui")]
 use crate::ui::EguiRenderer;

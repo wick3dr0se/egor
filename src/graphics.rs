@@ -1,3 +1,5 @@
+#[cfg(feature = "text")]
+use egor_render::text::TextSystem;
 use egor_render::{
     ClipRect, MemoryHints, Renderer, Shader, ShaderId, Space, Texture, TextureFilter,
     TextureFormat, Uniform,
@@ -8,7 +10,7 @@ use glam::Vec2;
 
 use crate::primitives::PathBuilder;
 #[cfg(feature = "text")]
-use crate::text::{TextBuilder, TextSystem};
+use crate::text::TextBuilder;
 use crate::{
     camera::Camera,
     color::Color,

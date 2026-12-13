@@ -3,6 +3,8 @@ pub mod frame;
 pub mod instance;
 mod pipeline;
 pub mod target;
+#[cfg(feature = "text")]
+pub mod text;
 mod texture;
 mod uniforms;
 pub mod vertex;
