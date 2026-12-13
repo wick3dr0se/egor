@@ -82,7 +82,6 @@ pub struct Graphics<'a> {
     #[cfg(feature = "text")]
     text_system: &'a mut TextSystem,
     target_format: TextureFormat,
-    physical: (u32, u32),
     scale: f32,
     current_shader: Option<ShaderId>,
     clip: Option<Rect>,
@@ -110,7 +109,6 @@ impl<'a> Graphics<'a> {
             #[cfg(feature = "text")]
             text_system,
             target_format: format,
-            physical: (w, h),
             scale,
             current_shader: None,
             clip: None,
@@ -192,23 +190,22 @@ impl<'a> Graphics<'a> {
             max_indices,
         );
 
+        // the closure draws into the target's size, so the frame's comes back after the pass
+        let frame_size = self.renderer.target_size();
         let clear = {
-            let mut offscreen_camera = Camera::default();
-            offscreen_camera.set_view_size((w as f32, h as f32).into());
-
-            let mut offscreen_gfx = Graphics {
-                renderer: self.renderer,
-                batches: &mut offscreen_batch,
-                camera: offscreen_camera,
-                #[cfg(feature = "text")]
-                text_system: self.text_system,
-                physical: (w, h),
-                target_format: format,
-                scale: 1.0,
-                current_shader: None,
-                clip: None,
-                clear_color: [0.0, 0.0, 0.0, 1.0],
-            };
+            #[cfg(feature = "text")]
+            let mut offscreen_gfx = Graphics::new(
+                self.renderer,
+                &mut offscreen_batch,
+                self.text_system,
+                format,
+                w,
+                h,
+                1.0,
+            );
+            #[cfg(not(feature = "text"))]
+            let mut offscreen_gfx =
+                Graphics::new(self.renderer, &mut offscreen_batch, format, w, h, 1.0);
 
             render_fn(&mut offscreen_gfx);
             offscreen_gfx.upload_camera();
@@ -226,12 +223,12 @@ impl<'a> Graphics<'a> {
 
         let spares = offscreen_batch.into_spares(geometry);
         target.keep_spare_batches(spares, max_verts, max_indices);
+        self.renderer.set_target_size(frame_size.0, frame_size.1);
     }
 
     pub(crate) fn set_physical_size(&mut self, w: u32, h: u32) {
-        self.physical = (w, h);
-        self.camera.set_view_size(self.screen_size());
         self.renderer.set_target_size(w, h);
+        self.camera.set_view_size(self.screen_size());
     }
 
     /// Upload camera matrix to the GPU.
@@ -253,7 +250,7 @@ impl<'a> Graphics<'a> {
     }
     /// Current surface size in logical points
     pub fn screen_size(&self) -> Vec2 {
-        let (w, h) = self.physical;
+        let (w, h) = self.renderer.target_size();
         (w as f32 / self.scale, h as f32 / self.scale).into()
     }
     /// Physical pixels per logical point, from the window

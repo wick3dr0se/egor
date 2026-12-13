@@ -580,6 +580,11 @@ impl Renderer {
         self.target_size = (width, height);
     }
 
+    /// The size of the current target in physical pixels
+    pub fn target_size(&self) -> (u32, u32) {
+        self.target_size
+    }
+
     /// Uploads the given view-projection matrix to the GPU for use in vertex transforms
     pub fn upload_camera_matrix(&mut self, view_proj: [[f32; 4]; 4]) {
         self.gpu.queue.write_buffer(
