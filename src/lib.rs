@@ -85,12 +85,14 @@ pub mod time {
 
 pub mod render {
     #[cfg(feature = "text")]
-    pub use crate::text::Align;
+    pub use crate::text::{Align, TextBuilder};
     pub use crate::{
         camera::Camera,
         color::Color,
         graphics::{Graphics, render_image},
-        primitives::{BorderRadii, Pivot},
+        primitives::{
+            BorderRadii, PathBuilder, Pivot, PolygonBuilder, PolylineBuilder, RectangleBuilder,
+        },
     };
     pub use egor_render::{
         ClipRect, MemoryHints, Shader, ShaderId, Space, Texture, TextureFilter, Uniform,
