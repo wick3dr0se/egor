@@ -1,7 +1,7 @@
 use std::{collections::HashMap, f32::consts::TAU};
 
 use egor::{
-    app::{App, FrameContext},
+    app::{App, AppConfig, FrameContext},
     input::MouseButton,
     math::{Vec2, vec2},
     render::{Align, Color},
@@ -55,7 +55,11 @@ fn main() {
     let mut time = 0.0_f32;
     let mut twist: Option<f32> = None;
 
-    App::new().title("Egor Multi Touch").run(
+    App::new(AppConfig {
+        title: "Egor Multi Touch".into(),
+        ..Default::default()
+    })
+    .run(
         move |FrameContext {
                   gfx, input, timer, ..
               }| {

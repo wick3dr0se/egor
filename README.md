@@ -53,7 +53,7 @@ Simple example:
 
 ```rust
 fn main() {
-    App::new().run(|FrameContext { gfx, .. }| {
+    App::default().run(|FrameContext { gfx, .. }| {
         gfx.rect().at(vec2(150.0, 100.0)).size(vec2(200.0, 120.0)).color(Color::RED);
     });
 }
@@ -118,7 +118,7 @@ Have a lib.rs with your `egor::main` function:
 ```rust
 egor::main!(main);
 pub fn main() {
-    App::new().run(...)
+    App::default().run(...)
 }
 ```
 

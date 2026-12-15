@@ -10,13 +10,12 @@ use crate::ui::EguiRenderer;
 
 #[cfg(feature = "ui")]
 pub use crate::ui::egui;
-pub use egor_app::WindowEvent;
 #[cfg(target_os = "android")]
 pub use egor_app::{ANDROID_APP, AndroidApp};
+pub use egor_app::{AppConfig, ControlFlow, WindowEvent};
 
 use egor_app::{
-    AppConfig, AppHandler, AppRunner, ControlFlow, Fullscreen, LogicalSize, Window, input::Input,
-    time::FrameTimer,
+    AppHandler, AppRunner, Fullscreen, LogicalSize, Window, input::Input, time::FrameTimer,
 };
 use egor_render::{
     MemoryHints, Renderer,
@@ -27,6 +26,7 @@ type UpdateFn = dyn FnMut(&mut FrameContext);
 
 pub struct AppControl<'a> {
     window: &'a Window,
+    vsync: bool,
     requested_size: Option<(u32, u32)>,
     requested_vsync: Option<bool>,
 }
@@ -35,6 +35,21 @@ impl<'a> AppControl<'a> {
     /// Request the window to redraw its contents on the next frame
     pub fn request_redraw(&self) {
         self.window.request_redraw();
+    }
+
+    /// Whether the window is fullscreen
+    pub fn fullscreen(&self) -> bool {
+        self.window.fullscreen().is_some()
+    }
+
+    /// The inner size of the window in logical points
+    pub fn size(&self) -> (u32, u32) {
+        let size = self.window.inner_size();
+        let scale = self.window.scale_factor();
+        (
+            (size.width as f64 / scale) as u32,
+            (size.height as f64 / scale) as u32,
+        )
     }
 
     /// Set the inner size of the window in logical points
@@ -47,6 +62,11 @@ impl<'a> AppControl<'a> {
     pub fn set_fullscreen(&self, enabled: bool) {
         self.window
             .set_fullscreen(enabled.then_some(Fullscreen::Borderless(None)));
+    }
+
+    /// Whether vertical sync is on
+    pub fn vsync(&self) -> bool {
+        self.vsync
     }
 
     /// Enable or disable vertical sync
@@ -77,7 +97,7 @@ pub struct FrameContext<'a> {
 pub struct App {
     events: Vec<WindowEvent>,
     update: Option<Box<UpdateFn>>,
-    config: Option<AppConfig>,
+    config: AppConfig,
     vsync: bool,
     #[cfg(feature = "text")]
     text_system: Option<TextSystem>,
@@ -92,17 +112,21 @@ pub struct App {
 
 impl Default for App {
     fn default() -> Self {
-        Self::new()
+        Self::new(AppConfig::default())
     }
 }
 
 impl App {
-    /// Create a new [`App`]
-    pub fn new() -> Self {
+    /// Create a new [`App`] around a window [`AppConfig`]
+    ///
+    /// The config carries the window's title, size, limits, fullscreen, decorations and
+    /// event loop control flow, so an app's settings load into it and pass straight in.
+    /// [`App::default`] builds one with [`AppConfig::default`].
+    pub fn new(config: AppConfig) -> Self {
         Self {
             events: Vec::new(),
             update: None,
-            config: Some(AppConfig::default()),
+            config,
             vsync: true,
             #[cfg(feature = "text")]
             text_system: None,
@@ -116,90 +140,9 @@ impl App {
         }
     }
 
-    /// Set application title
-    pub fn title(mut self, title: &str) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.title = title.into();
-        }
-        self
-    }
-
-    /// Set window size (width, height in pixels)
-    pub fn window_size(mut self, width: u32, height: u32) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.width = Some(width);
-            c.height = Some(height);
-        }
-        self
-    }
-
-    /// Set the minimum allowed window size (width, height in pixels).
-    /// Outside of mobile platforms, the window will not resize below these constraints
-    pub fn min_size(mut self, w: u32, h: u32) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.min_size = Some((w, h));
-        }
-        self
-    }
-
-    /// Set the maximum allowed window size (width, height in pixels).
-    /// Outside of mobile platforms, the window will not resize above these constraints
-    pub fn max_size(mut self, w: u32, h: u32) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.max_size = Some((w, h));
-        }
-        self
-    }
-
-    /// Enable or disable window resizing (defaults to true)
-    pub fn resizable(mut self, resizable: bool) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.resizable = resizable;
-        }
-        self
-    }
-
-    /// Enable or disable window maximized (defaults to false)
-    pub fn maximized(mut self, maximized: bool) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.maximized = maximized;
-        }
-        self
-    }
-
-    /// Enable or disable fullscreen (defaults to false)
-    pub fn fullscreen(mut self, fullscreen: bool) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.fullscreen = fullscreen;
-        }
-        self
-    }
-
-    /// Enable or disable window decorations (defaults to true)
-    pub fn decorations(mut self, decorations: bool) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.decorations = decorations;
-        }
-        self
-    }
-
     /// Enable or disable vsync
     pub fn vsync(mut self, enabled: bool) -> Self {
         self.vsync = enabled;
-        self
-    }
-
-    /// Set the event loop control flow (defaults to [`ControlFlow::Poll`])
-    ///
-    /// - `ControlFlow::Poll`: continuously redraws (game-style loop)
-    /// - `ControlFlow::Wait`: no frames are produced unless
-    ///   [`AppControl::request_redraw()`] is called
-    ///
-    /// When using `Wait`, you are responsible for requesting redraws
-    pub fn control_flow(mut self, control_flow: ControlFlow) -> Self {
-        if let Some(c) = self.config.as_mut() {
-            c.control_flow = control_flow;
-        }
         self
     }
 
@@ -236,7 +179,7 @@ impl App {
         };
         self.update = Some(Box::new(update));
 
-        let config = self.config.take().unwrap();
+        let config = std::mem::take(&mut self.config);
         AppRunner::new(self, config).run();
     }
 
@@ -334,6 +277,7 @@ impl AppHandler<Renderer> for App {
             events: &self.events,
             app: AppControl {
                 window: _window,
+                vsync: self.vsync,
                 requested_size: None,
                 requested_vsync: None,
             },

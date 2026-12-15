@@ -1,5 +1,5 @@
 use egor::{
-    app::{App, FrameContext},
+    app::{App, AppConfig, FrameContext},
     input::MouseButton,
     math::{Vec2, vec2},
     render::{Color, Texture},
@@ -42,7 +42,11 @@ fn main() {
     let mut ferris_tex: Option<Texture> = None;
     let mut rng = rand::thread_rng();
 
-    App::new().title("Egor Ferrismark Demo").run(
+    App::new(AppConfig {
+        title: "Egor Ferrismark Demo".into(),
+        ..Default::default()
+    })
+    .run(
         move |FrameContext {
                   gfx, timer, input, ..
               }| {

@@ -1,6 +1,6 @@
 use egor::{
     app::{
-        App, FrameContext,
+        App, AppConfig, FrameContext,
         egui::{Context, Window},
     },
     math::{Rect, Vec2, vec2},
@@ -311,7 +311,12 @@ fn draw_circle(gfx: &mut Graphics, center: Vec2, radius: f32, color: Color) {
 fn main() {
     let mut game = Game::new();
 
-    App::new().vsync(false).title("Egor Agar Demo").run(
+    App::new(AppConfig {
+        title: "Egor Agar Demo".into(),
+        ..Default::default()
+    })
+    .vsync(false)
+    .run(
         move |FrameContext {
                   gfx,
                   input,

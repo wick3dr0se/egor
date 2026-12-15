@@ -4,7 +4,7 @@ mod tilemap;
 use rand::Rng;
 
 use egor::{
-    app::{App, FrameContext, WindowEvent},
+    app::{App, AppConfig, FrameContext, WindowEvent},
     input::{KeyCode, MouseButton},
     math::{Rect, Vec2, vec2},
     render::{Align, Color, OffscreenTarget, Texture},
@@ -162,7 +162,11 @@ fn main() {
         look: Vec2::ZERO,
     };
 
-    App::new().title("Egor Shooter Demo").run(
+    App::new(AppConfig {
+        title: "Egor Shooter Demo".into(),
+        ..Default::default()
+    })
+    .run(
         move |FrameContext {
                   gfx,
                   input,
