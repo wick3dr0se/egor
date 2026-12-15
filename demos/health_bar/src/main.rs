@@ -19,8 +19,7 @@ fn main() {
 
     App::new(AppConfig {
         title: "Egor Health Bar Demo".into(),
-        width: Some(800),
-        height: Some(600),
+        size: Some((800, 600)),
         ..Default::default()
     })
     .run(move |FrameContext { gfx, timer, .. }| {

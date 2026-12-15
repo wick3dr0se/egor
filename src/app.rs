@@ -12,11 +12,9 @@ use crate::ui::EguiRenderer;
 pub use crate::ui::egui;
 #[cfg(target_os = "android")]
 pub use egor_app::{ANDROID_APP, AndroidApp};
-pub use egor_app::{AppConfig, ControlFlow, WindowEvent};
+pub use egor_app::{AppConfig, ControlFlow, FullscreenMode, WindowEvent};
 
-use egor_app::{
-    AppHandler, AppRunner, Fullscreen, LogicalSize, Window, input::Input, time::FrameTimer,
-};
+use egor_app::{AppHandler, AppRunner, LogicalSize, Window, input::Input, time::FrameTimer};
 use egor_render::{
     MemoryHints, Renderer,
     target::{Backbuffer, RenderTarget},
@@ -29,6 +27,8 @@ pub struct AppControl<'a> {
     vsync: bool,
     requested_size: Option<(u32, u32)>,
     requested_vsync: Option<bool>,
+    requested_fullscreen: Option<FullscreenMode>,
+    exit_requested: &'a mut bool,
 }
 
 impl<'a> AppControl<'a> {
@@ -37,9 +37,9 @@ impl<'a> AppControl<'a> {
         self.window.request_redraw();
     }
 
-    /// Whether the window is fullscreen
-    pub fn fullscreen(&self) -> bool {
-        self.window.fullscreen().is_some()
+    /// The window's current fullscreen mode
+    pub fn fullscreen(&self) -> FullscreenMode {
+        egor_app::fullscreen_mode(self.window)
     }
 
     /// The inner size of the window in logical points
@@ -58,10 +58,9 @@ impl<'a> AppControl<'a> {
         self.requested_size = Some((w, h));
     }
 
-    /// Enable or disable borderless fullscreen mode
-    pub fn set_fullscreen(&self, enabled: bool) {
-        self.window
-            .set_fullscreen(enabled.then_some(Fullscreen::Borderless(None)));
+    /// Request a fullscreen mode change for after this frame
+    pub fn set_fullscreen(&mut self, mode: FullscreenMode) {
+        self.requested_fullscreen = Some(mode);
     }
 
     /// Whether vertical sync is on
@@ -74,6 +73,11 @@ impl<'a> AppControl<'a> {
     /// rate, preventing screen tearing
     pub fn set_vsync(&mut self, on: bool) {
         self.requested_vsync = Some(on);
+    }
+
+    /// Request the app to exit after this frame
+    pub fn exit(&mut self) {
+        *self.exit_requested = true;
     }
 }
 
@@ -99,6 +103,8 @@ pub struct App {
     update: Option<Box<UpdateFn>>,
     config: AppConfig,
     vsync: bool,
+    memory_hints: MemoryHints,
+    exit_requested: bool,
     #[cfg(feature = "text")]
     text_system: Option<TextSystem>,
     #[cfg(feature = "ui")]
@@ -107,7 +113,6 @@ pub struct App {
     consumed: bool,
     backbuffer: Option<Backbuffer>,
     batches: BatchList,
-    memory_hints: MemoryHints,
 }
 
 impl Default for App {
@@ -117,17 +122,18 @@ impl Default for App {
 }
 
 impl App {
-    /// Create a new [`App`] around a window [`AppConfig`]
+    /// Create a new [`App`] around startup [`AppConfig`]
     ///
-    /// The config carries the window's title, size, limits, fullscreen, decorations and
-    /// event loop control flow, so an app's settings load into it and pass straight in.
-    /// [`App::default`] builds one with [`AppConfig::default`].
+    /// Window creation and event loop settings live in the config; renderer startup settings use
+    /// the builder methods. [`App::default`] builds one with [`AppConfig::default`].
     pub fn new(config: AppConfig) -> Self {
         Self {
             events: Vec::new(),
             update: None,
             config,
             vsync: true,
+            memory_hints: MemoryHints::Performance,
+            exit_requested: false,
             #[cfg(feature = "text")]
             text_system: None,
             #[cfg(feature = "ui")]
@@ -135,7 +141,6 @@ impl App {
             #[cfg(feature = "ui")]
             consumed: false,
             backbuffer: None,
-            memory_hints: MemoryHints::Performance,
             batches: BatchList::default(),
         }
     }
@@ -218,6 +223,10 @@ impl AppHandler<Renderer> for App {
         }
     }
 
+    fn exit_requested(&self) -> bool {
+        self.exit_requested
+    }
+
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
         let renderer = Renderer::new(window.clone(), self.memory_hints).await;
         self.backbuffer = Some(Self::window_surface(&renderer, window, self.vsync));
@@ -246,11 +255,12 @@ impl AppHandler<Renderer> for App {
 
     fn frame(
         &mut self,
-        _window: &Window,
+        window: &Window,
         renderer: &mut Renderer,
         input: &Input,
         timer: &FrameTimer,
     ) {
+        self.exit_requested = false;
         let Some(update) = &mut self.update else {
             return;
         };
@@ -267,19 +277,21 @@ impl AppHandler<Renderer> for App {
         #[cfg(feature = "ui")]
         let queue = renderer.queue().clone();
         let format = backbuffer.format();
-        let scale = (_window.scale_factor() as f32).max(0.1);
+        let scale = (window.scale_factor() as f32).max(0.1);
         #[cfg(feature = "text")]
         let text_system = self.text_system.as_mut().unwrap();
 
         #[cfg(feature = "ui")]
-        let egui_ctx = self.egui.as_mut().unwrap().begin_frame(_window);
+        let egui_ctx = self.egui.as_mut().unwrap().begin_frame(window);
         let mut ctx = FrameContext {
             events: &self.events,
             app: AppControl {
-                window: _window,
+                window,
                 vsync: self.vsync,
                 requested_size: None,
                 requested_vsync: None,
+                requested_fullscreen: None,
+                exit_requested: &mut self.exit_requested,
             },
             #[cfg(feature = "text")]
             gfx: Graphics::new(
@@ -302,6 +314,7 @@ impl AppHandler<Renderer> for App {
 
         let requested_size = ctx.app.requested_size;
         let requested_vsync = ctx.app.requested_vsync;
+        let requested_fullscreen = ctx.app.requested_fullscreen;
         if let Some((w, h)) = requested_size {
             // the request is logical; the target it renders into is physical
             ctx.gfx
@@ -327,7 +340,7 @@ impl AppHandler<Renderer> for App {
 
         #[cfg(feature = "ui")]
         {
-            let render_data = self.egui.as_mut().unwrap().end_frame(_window);
+            let render_data = self.egui.as_mut().unwrap().end_frame(window);
             self.egui.as_mut().unwrap().render(
                 &device,
                 &queue,
@@ -347,6 +360,9 @@ impl AppHandler<Renderer> for App {
         if let Some(vsync) = requested_vsync {
             self.backbuffer.as_mut().unwrap().set_vsync(&device, vsync);
             self.vsync = vsync;
+        }
+        if let Some(mode) = requested_fullscreen {
+            egor_app::set_fullscreen(window, mode);
         }
     }
 

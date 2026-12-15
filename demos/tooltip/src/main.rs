@@ -90,8 +90,7 @@ fn main() {
 
     App::new(AppConfig {
         title: "Egor Tooltip Demo".into(),
-        width: Some(960),
-        height: Some(640),
+        size: Some((960, 640)),
         ..Default::default()
     })
     .run(move |FrameContext { gfx, .. }| {

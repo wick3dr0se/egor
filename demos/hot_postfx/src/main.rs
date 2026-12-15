@@ -44,8 +44,7 @@ fn main() {
 
     App::new(AppConfig {
         title: "Egor Hot Reload/Post Processing Demo".into(),
-        width: Some(800),
-        height: Some(600),
+        size: Some((800, 600)),
         ..Default::default()
     })
     .run(move |FrameContext { gfx, .. }| {

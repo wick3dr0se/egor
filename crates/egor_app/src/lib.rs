@@ -22,17 +22,90 @@ use winit::{
     application::ApplicationHandler,
     event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    monitor::MonitorHandle,
     window::WindowId,
 };
 
+/// How the window fills its monitor
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FullscreenMode {
+    /// Normal windowed presentation
+    #[default]
+    Windowed,
+    /// Borderless fullscreen on the current monitor
+    Borderless,
+    /// Exclusive video mode on the current monitor
+    ///
+    /// Falls back to borderless fullscreen when the monitor offers no matching mode.
+    /// `refresh_rate_millihertz: None` picks the highest refresh rate for the size.
+    Exclusive {
+        width: u32,
+        height: u32,
+        refresh_rate_millihertz: Option<u32>,
+    },
+}
+
+/// Returns the window's current fullscreen mode
+pub fn fullscreen_mode(window: &Window) -> FullscreenMode {
+    match window.fullscreen() {
+        None => FullscreenMode::Windowed,
+        Some(Fullscreen::Borderless(_)) => FullscreenMode::Borderless,
+        Some(Fullscreen::Exclusive(mode)) => {
+            let size = mode.size();
+            FullscreenMode::Exclusive {
+                width: size.width,
+                height: size.height,
+                refresh_rate_millihertz: Some(mode.refresh_rate_millihertz()),
+            }
+        }
+    }
+}
+
+/// Applies a fullscreen mode to a window using its current monitor
+pub fn set_fullscreen(window: &Window, mode: FullscreenMode) {
+    let monitor = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor());
+    window.set_fullscreen(fullscreen_for_mode(mode, monitor));
+}
+
+fn fullscreen_for_mode(mode: FullscreenMode, monitor: Option<MonitorHandle>) -> Option<Fullscreen> {
+    match mode {
+        FullscreenMode::Windowed => None,
+        FullscreenMode::Borderless => Some(Fullscreen::Borderless(None)),
+        FullscreenMode::Exclusive {
+            width,
+            height,
+            refresh_rate_millihertz,
+        } => {
+            let video_mode = monitor.and_then(|monitor| {
+                monitor
+                    .video_modes()
+                    .filter(|mode| {
+                        let size = mode.size();
+                        size.width == width
+                            && size.height == height
+                            && refresh_rate_millihertz
+                                .is_none_or(|refresh| mode.refresh_rate_millihertz() == refresh)
+                    })
+                    .max_by_key(|mode| mode.refresh_rate_millihertz())
+            });
+            Some(match video_mode {
+                Some(mode) => Fullscreen::Exclusive(mode),
+                None => Fullscreen::Borderless(None),
+            })
+        }
+    }
+}
+
+/// Application creation and event loop settings
 pub struct AppConfig {
     pub control_flow: ControlFlow,
     pub title: String,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
+    pub size: Option<(u32, u32)>,
     pub resizable: bool,
     pub maximized: bool,
-    pub fullscreen: bool,
+    pub fullscreen: FullscreenMode,
     pub decorations: bool,
     pub min_size: Option<(u32, u32)>,
     pub max_size: Option<(u32, u32)>,
@@ -47,11 +120,10 @@ impl Default for AppConfig {
         Self {
             control_flow: ControlFlow::Poll,
             title: "Egor App".to_string(),
-            width: None,
-            height: None,
+            size: None,
             resizable: true,
             maximized: false,
-            fullscreen: false,
+            fullscreen: FullscreenMode::Windowed,
             decorations: true,
             min_size: None,
             max_size: None,
@@ -77,6 +149,10 @@ pub trait AppHandler<R> {
     fn event_consumed(&self) -> bool {
         false
     }
+    /// True when the handler asked the event loop to exit after this frame
+    fn exit_requested(&self) -> bool {
+        false
+    }
     /// Called once the window exists; should create & return the resource
     async fn with_resource(&mut self, _window: Arc<Window>) -> R;
     /// Called after the resource is initialized & window is ready
@@ -100,6 +176,7 @@ pub struct AppRunner<R: 'static, H: AppHandler<R> + 'static> {
     input: Input,
     timer: FrameTimer,
     config: AppConfig,
+    close_requested: bool,
     /// winit never sizes the canvas, only its CSS box, so we keep it and set the
     /// backing store to the device pixel size it reports
     #[cfg(target_arch = "wasm32")]
@@ -122,10 +199,10 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
             return;
         };
 
-        let fullscreen = match self.config.fullscreen {
-            true => Some(Fullscreen::Borderless(None)),
-            false => None,
-        };
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next());
+        let fullscreen = fullscreen_for_mode(self.config.fullscreen, monitor);
 
         let mut win_attrs = Window::default_attributes()
             .with_visible(false)
@@ -135,7 +212,7 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
             .with_fullscreen(fullscreen)
             .with_decorations(self.config.decorations);
 
-        if let (Some(w), Some(h)) = (self.config.width, self.config.height) {
+        if let Some((w, h)) = self.config.size {
             win_attrs = win_attrs.with_inner_size(LogicalSize::new(w as f64, h as f64));
         }
         #[cfg(target_arch = "wasm32")]
@@ -204,14 +281,18 @@ impl<R, H: AppHandler<R> + 'static> ApplicationHandler<(R, H)> for AppRunner<R, 
         self.dispatch(event_loop, event);
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, (mut resource, mut handler): (R, H)) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, (mut resource, mut handler): (R, H)) {
         let Some(window) = &self.window else { return };
 
         handler.on_ready(window, &mut resource);
         handler.frame(window, &mut resource, &self.input, &self.timer);
 
         window.set_visible(true);
-        window.request_redraw();
+        if self.close_requested || handler.exit_requested() {
+            event_loop.exit();
+        } else {
+            window.request_redraw();
+        }
 
         self.resource = Some(resource);
         self.handler = Some(handler);
@@ -240,7 +321,13 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
             .is_some_and(AppHandler::event_consumed);
 
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                // deliver the event to one final frame so the app can clean up
+                self.close_requested = true;
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::Focused(false) => self.input.release_all(),
             WindowEvent::RedrawRequested => {
                 let Some(window) = &self.window else { return };
@@ -248,14 +335,19 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
                 else {
                     return;
                 };
+                let close_requested = self.close_requested;
 
                 self.timer.update();
                 handler.frame(window, resource, &self.input, &self.timer);
                 self.input.end_frame();
 
-                #[cfg(not(target_os = "ios"))]
-                if self.config.control_flow == ControlFlow::Poll {
-                    window.request_redraw();
+                if close_requested || handler.exit_requested() {
+                    event_loop.exit();
+                } else {
+                    #[cfg(not(target_os = "ios"))]
+                    if self.config.control_flow == ControlFlow::Poll {
+                        window.request_redraw();
+                    }
                 }
             }
             WindowEvent::Resized(size) => {
@@ -330,6 +422,7 @@ impl<R, H: AppHandler<R> + 'static> AppRunner<R, H> {
             input: Input::default(),
             timer: FrameTimer::default(),
             config,
+            close_requested: false,
             #[cfg(target_arch = "wasm32")]
             canvas: None,
         }
