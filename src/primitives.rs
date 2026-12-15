@@ -513,6 +513,14 @@ impl<'a> PathBuilder<'a> {
         self
     }
 
+    /// Ends the current subpath without closing it.
+    /// Internally calls `end(false)` on the lyon builder and updates `path_open`
+    pub fn end(mut self) -> Self {
+        self.builder.end(false);
+        self.path_open = false;
+        self
+    }
+
     /// Adds a rectangle to the path
     pub fn rect(mut self, size: Vec2) -> Self {
         self.builder.add_rectangle(
