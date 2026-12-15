@@ -1,6 +1,6 @@
 use egor::{
     app::{
-        App, FrameContext, WindowEvent,
+        App, AppConfig, FrameContext, FullscreenMode, WindowEvent,
         egui::{self, Window},
     },
     math::vec2,
@@ -20,9 +20,9 @@ const RESOLUTIONS: &[(u32, u32)] = &[
 #[derive(Default, Debug, Copy, Clone, PartialEq)]
 enum WindowMode {
     #[default]
-    Window,
-    FullscreenBorderless,
-    FullscreenExclusive,
+    Windowed,
+    Borderless,
+    Exclusive,
 }
 
 struct Settings {
@@ -72,94 +72,116 @@ fn render_grid<'a>(gfx: &mut Graphics<'a>, bounds: (u32, u32), step: usize, high
 
 fn main() {
     let mut settings = Settings::default();
-    let min_size = RESOLUTIONS.first().unwrap();
-    let max_size = RESOLUTIONS.last().unwrap();
-    App::new()
-        .vsync(settings.vsync)
-        .title("Egor Settings Demo")
-        .window_size(settings.resolution.0, settings.resolution.1)
-        .min_size(min_size.0, min_size.1)
-        .max_size(max_size.0, max_size.1)
-        .run(
-            move |FrameContext {
-                      gfx,
-                      input,
-                      timer,
-                      egui_ctx,
-                      app,
-                      events,
-                  }| {
-                for event in events.iter() {
-                    if let WindowEvent::Resized(_physical_size) = event {
-                        // TODO handle user resize
+
+    let config = AppConfig {
+        title: "Egor Settings Demo".to_string(),
+        min_size: Some(RESOLUTIONS.first().unwrap().to_owned()),
+        max_size: Some(RESOLUTIONS.last().unwrap().to_owned()),
+        size: Some(settings.resolution),
+        ..Default::default()
+    };
+
+    App::new(config).vsync(settings.vsync).run(
+        move |FrameContext {
+                  gfx,
+                  input,
+                  timer,
+                  egui_ctx,
+                  app,
+                  events,
+              }| {
+            for event in events.iter() {
+                if let WindowEvent::Resized(_physical_size) = event {
+                    // TODO handle user resize
+                }
+            }
+
+            let mouse_pos = gfx.camera().screen_to_world(input.mouse_position().into());
+
+            gfx.clear(Color::BLACK);
+
+            render_grid(gfx, settings.resolution, 16, 5);
+
+            gfx.text(&format!("{mouse_pos:?}"))
+                .at(mouse_pos)
+                .color(Color::WHITE);
+
+            Window::new("Settings").show(egui_ctx, |ui| {
+                ui.label(format!("FPS: {}", timer.fps));
+                {
+                    let mut selected = settings.window;
+                    egui::ComboBox::from_label("Window")
+                        .selected_text(format!("{selected:?}"))
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                WindowMode::Windowed,
+                                WindowMode::Borderless,
+                                WindowMode::Exclusive,
+                            ] {
+                                ui.selectable_value(&mut selected, mode, format!("{:?}", mode));
+                            }
+                        });
+                    if selected != settings.window {
+                        settings.window = selected;
+                        app.set_fullscreen(match settings.window {
+                            WindowMode::Windowed => FullscreenMode::Windowed,
+                            WindowMode::Borderless => FullscreenMode::Borderless,
+                            WindowMode::Exclusive => FullscreenMode::Exclusive {
+                                width: settings.resolution.0,
+                                height: settings.resolution.1,
+                                refresh_rate_millihertz: None,
+                            },
+                        });
                     }
                 }
-
-                let mouse_pos = gfx.camera().screen_to_world(input.mouse_position().into());
-
-                gfx.clear(Color::BLACK);
-
-                render_grid(gfx, settings.resolution, 16, 5);
-
-                gfx.text(&format!("{mouse_pos:?}"))
-                    .at(mouse_pos)
-                    .color(Color::WHITE);
-
-                Window::new("Settings").show(egui_ctx, |ui| {
-                    ui.label(format!("FPS: {}", timer.fps));
-                    {
-                        let mut selected = settings.window;
-                        egui::ComboBox::from_label("Window")
-                            .selected_text(format!("{selected:?}"))
-                            .show_ui(ui, |ui| {
-                                for mode in [
-                                    WindowMode::Window,
-                                    WindowMode::FullscreenBorderless,
-                                    WindowMode::FullscreenExclusive,
-                                ] {
-                                    ui.selectable_value(&mut selected, mode, format!("{:?}", mode));
-                                }
-                            });
-                        if selected != settings.window {
-                            settings.window = selected;
-                            match settings.window {
-                                WindowMode::Window => app.set_fullscreen(false),
-                                WindowMode::FullscreenBorderless => app.set_fullscreen(true),
-                                WindowMode::FullscreenExclusive => {
-                                    todo!("exclusive fullscreen switch on AppControl")
-                                }
+                {
+                    let mut selected = settings.resolution;
+                    egui::ComboBox::from_label("Resolution")
+                        .selected_text(format!("{selected:?}"))
+                        .show_ui(ui, |ui| {
+                            for resolution in RESOLUTIONS {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    *resolution,
+                                    format!("{:?}", resolution),
+                                );
+                            }
+                        });
+                    if selected != settings.resolution {
+                        settings.resolution = selected;
+                        // NOTE selecting a larger resolution than your screen results in
+                        // crashing set_scissor_rect command
+                        println!("{:?}", gfx.screen_size());
+                        match app.fullscreen() {
+                            FullscreenMode::Windowed => {
+                                app.set_size(settings.resolution.0, settings.resolution.1);
+                            }
+                            FullscreenMode::Borderless => {
+                                app.set_size(settings.resolution.0, settings.resolution.1);
+                            }
+                            FullscreenMode::Exclusive {
+                                refresh_rate_millihertz,
+                                ..
+                            } => {
+                                app.set_fullscreen(FullscreenMode::Exclusive {
+                                    width: settings.resolution.0,
+                                    height: settings.resolution.1,
+                                    refresh_rate_millihertz,
+                                });
                             }
                         }
                     }
-                    {
-                        let mut selected = settings.resolution;
-                        egui::ComboBox::from_label("Resolution")
-                            .selected_text(format!("{selected:?}"))
-                            .show_ui(ui, |ui| {
-                                for resolution in RESOLUTIONS {
-                                    ui.selectable_value(
-                                        &mut selected,
-                                        *resolution,
-                                        format!("{:?}", resolution),
-                                    );
-                                }
-                            });
-                        if selected != settings.resolution {
-                            settings.resolution = selected;
-                            // NOTE this freezes the entire app when the window is tiled (under Linux X11 i3wm)
-                            app.set_size(settings.resolution.0, settings.resolution.1);
-                        }
-                    }
+                }
 
-                    let vsync = ui.checkbox(&mut settings.vsync, "Vsync");
-                    if vsync.changed() {
-                        app.set_vsync(settings.vsync);
-                    }
+                let vsync = ui.checkbox(&mut settings.vsync, "Vsync");
+                if vsync.changed() {
+                    app.set_vsync(settings.vsync);
+                }
 
-                    if ui.button("Exit").clicked() {
-                        todo!("exit functionality on AppControl")
-                    }
-                });
-            },
-        );
+                if ui.button("Exit").clicked() {
+                    app.exit()
+                }
+            });
+        },
+    );
 }
