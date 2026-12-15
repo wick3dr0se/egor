@@ -10,7 +10,7 @@ use glam::Vec2;
 
 use crate::primitives::PathBuilder;
 #[cfg(feature = "text")]
-use crate::text::TextBuilder;
+use crate::text::{TextBuilder, TextSpan};
 use crate::{
     camera::Camera,
     color::Color,
@@ -301,6 +301,16 @@ impl<'a> Graphics<'a> {
             self.clip,
             self.scale,
         )
+    }
+
+    /// Start a text builder from colored spans
+    #[cfg(feature = "text")]
+    pub fn spans<'t, I>(&mut self, spans: I) -> TextBuilder<'_, 't>
+    where
+        I: IntoIterator,
+        I::Item: Into<TextSpan<'t>>,
+    {
+        self.text("").spans(spans)
     }
 
     /// Load a texture from encoded image bytes, such as a PNG

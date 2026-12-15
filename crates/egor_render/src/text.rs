@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent,
-    SwashImage, Weight,
+    SwashImage, Weight, Wrap,
 };
 
 use crate::{
@@ -196,16 +196,35 @@ pub struct TextSystem {
     buffer_pool: Vec<Buffer>,
 }
 
-/// One line to shape, in the units the caller draws in
+/// A styled span inside a rich text run
+pub struct RunSpan<'t> {
+    pub text: &'t str,
+    /// Color cosmic-text records for the span, in sRGB
+    pub color: [u8; 4],
+    /// Tint multiplied into each glyph, linear
+    pub tint: [f32; 4],
+    /// Font family name used for matching
+    pub family: &'t str,
+    /// Point size, already scaled for the space it is drawn in
+    pub size: f32,
+    /// Line height in points, already scaled for the space it is drawn in
+    pub line_height: f32,
+    pub weight: u16,
+    pub italic: bool,
+}
+
+/// One run of text to shape, in the units the caller draws in
 pub struct Run<'t> {
     pub text: &'t str,
+    /// Colored spans appended after `text`, in draw order
+    pub spans: Vec<RunSpan<'t>>,
     pub family: &'t str,
     /// Point size, already scaled for the space it is drawn in
     pub size: f32,
     pub line_height: f32,
     pub weight: u16,
     pub italic: bool,
-    /// Colour cosmic-text records for the run, in sRGB
+    /// Color cosmic-text records for the run, in sRGB
     pub color: [u8; 4],
     /// Tint multiplied into each glyph, linear
     pub tint: [f32; 4],
@@ -213,12 +232,32 @@ pub struct Run<'t> {
     pub position: [f32; 2],
     /// Box the text is anchored inside, as x, y, width, height in points
     pub bounds: Option<[f32; 4]>,
+    /// Maximum line width in points, wrapping when exceeded
+    pub wrap: Option<f32>,
     /// Point inside the text box `position` refers to, from 0 to 1
     pub anchor: [f32; 2],
     /// Rotation around the position, in radians
     pub turn: f32,
     /// Physical pixels per point
     pub dpi: f32,
+}
+
+/// Build the cosmic-text attributes for one styled run
+fn attrs<'a>(
+    family: &'a str,
+    color: [u8; 4],
+    weight: u16,
+    italic: bool,
+    metadata: usize,
+) -> Attrs<'a> {
+    Attrs::new()
+        .family(Family::Name(family))
+        .color(cosmic_text::Color::rgba(
+            color[0], color[1], color[2], color[3],
+        ))
+        .weight(Weight(weight))
+        .style(if italic { Style::Italic } else { Style::Normal })
+        .metadata(metadata)
 }
 
 impl Default for TextSystem {
@@ -275,36 +314,7 @@ impl TextSystem {
         let (sin, cos) = run.turn.sin_cos();
         let spin = |v: [f32; 2]| [cos * v[0] - sin * v[1], sin * v[0] + cos * v[1]];
 
-        let mut buffer = self.take_buffer(Metrics::new(run.size * dpi, run.line_height * dpi));
-        buffer.set_text(
-            &mut self.font_system,
-            run.text,
-            &Attrs::new()
-                .family(Family::Name(run.family))
-                .color(cosmic_text::Color::rgba(
-                    run.color[0],
-                    run.color[1],
-                    run.color[2],
-                    run.color[3],
-                ))
-                .weight(Weight(run.weight))
-                .style(if run.italic {
-                    Style::Italic
-                } else {
-                    Style::Normal
-                }),
-            Shaping::Basic,
-        );
-        buffer.shape_until_scroll(&mut self.font_system, false);
-
-        let mut text_w: f32 = 0.0;
-        let mut lines = 0.0;
-        for layout in buffer.layout_runs() {
-            text_w = text_w.max(layout.line_w);
-            lines += 1.0;
-        }
-        text_w /= dpi;
-        let text_h = lines * run.line_height / dpi;
+        let (buffer, [text_w, text_h]) = self.shape(run);
 
         // the anchor names a point in the text box; inside a box it takes up what is left over
         let origin = match run.bounds {
@@ -355,11 +365,18 @@ impl TextSystem {
                 let center = spin([w * 0.5, h * 0.5]);
                 let placed = [origin[0] + placed[0], origin[1] + placed[1]];
 
+                let tint = if glyph.metadata == 0 {
+                    run.tint
+                } else {
+                    run.spans
+                        .get(glyph.metadata - 1)
+                        .map_or(run.tint, |span| span.tint)
+                };
                 batch.push_instance(
                     Instance::new(
                         [cos * w, sin * w, -sin * h, cos * h],
                         [placed[0] + center[0], placed[1] + center[1]],
-                        run.tint,
+                        tint,
                         slot.uv,
                     ),
                     key,
@@ -367,6 +384,61 @@ impl TextSystem {
             }
         }
 
+        self.recycle(buffer);
+    }
+
+    /// Measures the shaped text size in logical points without drawing it
+    pub fn measure(&mut self, run: &Run<'_>) -> [f32; 2] {
+        let (buffer, size) = self.shape(run);
+        self.recycle(buffer);
+        size
+    }
+
+    /// Shapes a run and returns its buffer with its width and height in points
+    fn shape(&mut self, run: &Run<'_>) -> (Buffer, [f32; 2]) {
+        let dpi = run.dpi.max(0.1);
+        let mut buffer = self.take_buffer(Metrics::new(run.size * dpi, run.line_height * dpi));
+        if run.spans.is_empty() {
+            let base = attrs(run.family, run.color, run.weight, run.italic, 0);
+            buffer.set_text(&mut self.font_system, run.text, &base, Shaping::Basic);
+        } else {
+            let spans = std::iter::once((
+                run.text,
+                attrs(run.family, run.color, run.weight, run.italic, 0),
+            ))
+            .chain(run.spans.iter().enumerate().map(|(i, span)| {
+                let attrs = attrs(span.family, span.color, span.weight, span.italic, i + 1)
+                    .metrics(Metrics::new(span.size * dpi, span.line_height * dpi));
+                (span.text, attrs)
+            }));
+            let base = attrs(run.family, run.color, run.weight, run.italic, 0);
+            buffer.set_rich_text(&mut self.font_system, spans, &base, Shaping::Basic, None);
+        }
+        buffer.set_size(
+            &mut self.font_system,
+            run.wrap.map(|width| width * dpi),
+            None,
+        );
+        buffer.set_wrap(
+            &mut self.font_system,
+            if run.wrap.is_some() {
+                Wrap::WordOrGlyph
+            } else {
+                Wrap::None
+            },
+        );
+        buffer.shape_until_scroll(&mut self.font_system, false);
+
+        let mut text_w: f32 = 0.0;
+        let mut text_h: f32 = 0.0;
+        for layout in buffer.layout_runs() {
+            text_w = text_w.max(layout.line_w);
+            text_h += layout.line_height;
+        }
+        (buffer, [text_w / dpi, text_h / dpi])
+    }
+
+    fn recycle(&mut self, buffer: Buffer) {
         if self.buffer_pool.len() < MAX_POOLED_BUFFERS {
             self.buffer_pool.push(buffer);
         }

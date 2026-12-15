@@ -85,7 +85,7 @@ pub mod time {
 
 pub mod render {
     #[cfg(feature = "text")]
-    pub use crate::text::{Align, TextBuilder};
+    pub use crate::text::{Align, TextBuilder, TextSpan};
     pub use crate::{
         camera::Camera,
         color::Color,
