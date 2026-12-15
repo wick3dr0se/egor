@@ -1,6 +1,6 @@
 use egor::{
     app::{
-        App, FrameContext,
+        App, FrameContext, WindowEvent,
         egui::{self, Window},
     },
     math::vec2,
@@ -72,11 +72,14 @@ fn render_grid<'a>(gfx: &mut Graphics<'a>, bounds: (u32, u32), step: usize, high
 
 fn main() {
     let mut settings = Settings::default();
-
+    let min_size = RESOLUTIONS.first().unwrap();
+    let max_size = RESOLUTIONS.last().unwrap();
     App::new()
         .vsync(settings.vsync)
         .title("Egor Settings Demo")
         .window_size(settings.resolution.0, settings.resolution.1)
+        .min_size(min_size.0, min_size.1)
+        .max_size(max_size.0, max_size.1)
         .run(
             move |FrameContext {
                       gfx,
@@ -84,8 +87,14 @@ fn main() {
                       timer,
                       egui_ctx,
                       app,
-                      ..
+                      events,
                   }| {
+                for event in events.iter() {
+                    if let WindowEvent::Resized(_physical_size) = event {
+                        // TODO handle user resize
+                    }
+                }
+
                 let mouse_pos = gfx.camera().screen_to_world(input.mouse_position().into());
 
                 gfx.clear(Color::BLACK);
