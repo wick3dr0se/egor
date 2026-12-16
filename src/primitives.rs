@@ -396,7 +396,8 @@ impl Drop for PolylineBuilder<'_> {
 /// - World transform (scale → rotation → translation) is applied.
 /// - Final vertices/indices are written into the batch.
 ///
-/// Users must call `begin()` before issuing path commands
+/// `begin()` ends any open subpath first; `end()` and `close()` do nothing with none open.
+/// Closed shapes end an open subpath first.
 pub struct PathBuilder<'a> {
     batch: &'a mut BatchList,
     key: BatchKey,
@@ -475,10 +476,18 @@ impl<'a> PathBuilder<'a> {
         self
     }
 
-    /// Begins a new subpath at the given local coordinate.
+    /// Ends an open subpath before another subpath or closed shape is added
+    fn finish(&mut self, close: bool) {
+        if self.path_open {
+            self.builder.end(close);
+            self.path_open = false;
+        }
+    }
+
+    /// Ends any open subpath, then begins a new subpath at the given local coordinate.
     /// Must be called before any `line_to`/`quad_to`/`cubic_to` commands.
-    /// Automatically marks `path_open` as true to track subpath state
     pub fn begin(mut self, p: Vec2) -> Self {
+        self.finish(false);
         self.builder.begin(point(p.x, p.y));
         self.path_open = true;
         self
@@ -486,6 +495,7 @@ impl<'a> PathBuilder<'a> {
     /// Adds a straight line to the current subpath.
     /// `begin()` must have been called first
     pub fn line_to(mut self, p: Vec2) -> Self {
+        assert!(self.path_open, "line_to requires begin()");
         self.builder.line_to(point(p.x, p.y));
         self
     }
@@ -493,6 +503,7 @@ impl<'a> PathBuilder<'a> {
     /// `ctrl` is the control point, `to` is the end point.
     /// Requires an open subpath (`begin()` called)
     pub fn quad_to(mut self, ctrl: Vec2, to: Vec2) -> Self {
+        assert!(self.path_open, "quad_to requires begin()");
         self.builder
             .quadratic_bezier_to(point(ctrl.x, ctrl.y), point(to.x, to.y));
         self
@@ -501,28 +512,28 @@ impl<'a> PathBuilder<'a> {
     /// `c1` and `c2` are control points, `to` is the end point.
     /// Requires an open subpath (`begin()` called)
     pub fn cubic_to(mut self, c1: Vec2, c2: Vec2, to: Vec2) -> Self {
+        assert!(self.path_open, "cubic_to requires begin()");
         self.builder
             .cubic_bezier_to(point(c1.x, c1.y), point(c2.x, c2.y), point(to.x, to.y));
         self
     }
     /// Closes the current subpath and marks it as closed.
-    /// Internally calls `end(true)` on the lyon builder and updates `path_open`
+    /// Does nothing when no subpath is open.
     pub fn close(mut self) -> Self {
-        self.builder.end(true);
-        self.path_open = false;
+        self.finish(true);
         self
     }
 
     /// Ends the current subpath without closing it.
-    /// Internally calls `end(false)` on the lyon builder and updates `path_open`
+    /// Does nothing when no subpath is open.
     pub fn end(mut self) -> Self {
-        self.builder.end(false);
-        self.path_open = false;
+        self.finish(false);
         self
     }
 
     /// Adds a rectangle to the path
     pub fn rect(mut self, size: Vec2) -> Self {
+        self.finish(false);
         self.builder.add_rectangle(
             &Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(size.x, size.y)),
             Winding::Positive,
@@ -531,6 +542,7 @@ impl<'a> PathBuilder<'a> {
     }
     /// Adds a rounded rectangle to the path, optionally specifying per-corner radii
     pub fn round_rect(mut self, size: Vec2, radii: Option<BorderRadii>) -> Self {
+        self.finish(false);
         let rect = Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(size.x, size.y));
         let radii = radii.unwrap_or_default();
         let corners = lyon::path::builder::BorderRadii {
@@ -547,6 +559,7 @@ impl<'a> PathBuilder<'a> {
     }
     /// Adds a circle to the path
     pub fn circle(mut self, radius: f32) -> Self {
+        self.finish(false);
         self.builder
             .add_circle(Point::new(0.0, 0.0), radius, Winding::Positive);
         self
@@ -555,9 +568,7 @@ impl<'a> PathBuilder<'a> {
 
 impl Drop for PathBuilder<'_> {
     fn drop(&mut self) {
-        if self.path_open {
-            self.builder.end(false);
-        }
+        self.finish(false);
         let path = std::mem::take(&mut self.builder).build();
         let mut geometry: VertexBuffers<Vertex, u16> = VertexBuffers::new();
 
