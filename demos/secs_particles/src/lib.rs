@@ -58,9 +58,9 @@ pub fn main() {
 
     App::new(AppConfig {
         title: "Egor ECS Particles Demo".into(),
+        vsync: false,
         ..Default::default()
     })
-    .vsync(false)
     .run(move |FrameContext { gfx, timer, .. }| {
         let screen = gfx.screen_size();
         shake *= 0.88;

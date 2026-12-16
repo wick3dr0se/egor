@@ -124,14 +124,16 @@ impl Default for App {
 impl App {
     /// Create a new [`App`] around startup [`AppConfig`]
     ///
-    /// Window creation and event loop settings live in the config; renderer startup settings use
-    /// the builder methods. [`App::default`] builds one with [`AppConfig::default`].
+    /// Window creation, event loop and presentation settings live in the config; renderer
+    /// device settings use the builder methods. [`App::default`] builds one with
+    /// [`AppConfig::default`].
     pub fn new(config: AppConfig) -> Self {
+        let vsync = config.vsync;
         Self {
             events: Vec::new(),
             update: None,
             config,
-            vsync: true,
+            vsync,
             memory_hints: MemoryHints::Performance,
             exit_requested: false,
             #[cfg(feature = "text")]
@@ -143,12 +145,6 @@ impl App {
             backbuffer: None,
             batches: BatchList::default(),
         }
-    }
-
-    /// Enable or disable vsync
-    pub fn vsync(mut self, enabled: bool) -> Self {
-        self.vsync = enabled;
-        self
     }
 
     /// Configure wgpu device memory allocation strategy.

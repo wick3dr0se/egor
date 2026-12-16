@@ -98,7 +98,7 @@ fn fullscreen_for_mode(mode: FullscreenMode, monitor: Option<MonitorHandle>) -> 
     }
 }
 
-/// Application creation and event loop settings
+/// Application creation, window and presentation settings
 pub struct AppConfig {
     pub control_flow: ControlFlow,
     pub title: String,
@@ -109,6 +109,8 @@ pub struct AppConfig {
     pub decorations: bool,
     pub min_size: Option<(u32, u32)>,
     pub max_size: Option<(u32, u32)>,
+    /// Whether the window surface starts with vertical sync enabled
+    pub vsync: bool,
     /// Whether the first finger down drives the mouse
     ///
     /// On web this also sets `prevent_default` on the canvas, so the browser neither adds its own mouse events nor handles touch gestures such as pinch to zoom
@@ -127,6 +129,7 @@ impl Default for AppConfig {
             decorations: true,
             min_size: None,
             max_size: None,
+            vsync: true,
             emulate_mouse_from_touch: true,
         }
     }

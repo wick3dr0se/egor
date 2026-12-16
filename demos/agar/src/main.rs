@@ -313,9 +313,9 @@ fn main() {
 
     App::new(AppConfig {
         title: "Egor Agar Demo".into(),
+        vsync: false,
         ..Default::default()
     })
-    .vsync(false)
     .run(
         move |FrameContext {
                   gfx,
