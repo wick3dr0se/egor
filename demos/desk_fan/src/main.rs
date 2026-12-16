@@ -35,12 +35,10 @@ fn main() {
             .close();
 
         // STAND
-        gfx.path()
+        gfx.line(vec2(0.0, 30.0), vec2(0.0, 200.0))
             .at(position)
             .thickness(12.0)
-            .stroke_color(Color::new([0.3, 0.3, 0.3, 1.0]))
-            .begin(vec2(0.0, 30.0))
-            .line_to(vec2(0.0, 200.0));
+            .color(Color::new([0.3, 0.3, 0.3, 1.0]));
 
         // BLADES
         let k = 0.552_284_8;

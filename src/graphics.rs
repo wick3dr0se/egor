@@ -276,6 +276,10 @@ impl<'a> Graphics<'a> {
     pub fn polyline(&mut self) -> PolylineBuilder<'_> {
         PolylineBuilder::new(self.batches, self.draw_key())
     }
+    /// Start building a straight line primitive between two points
+    pub fn line(&mut self, from: impl Into<Vec2>, to: impl Into<Vec2>) -> PolylineBuilder<'_> {
+        self.polyline().points(&[from.into(), to.into()])
+    }
     /// Start building a vector path (lines + curves) to be filled or stroked
     pub fn path(&mut self) -> PathBuilder<'_> {
         PathBuilder::new(self.batches, self.draw_key())
