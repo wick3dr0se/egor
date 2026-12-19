@@ -96,7 +96,7 @@ impl<'a> RectangleBuilder<'a> {
     }
     /// Sets the position & size from a [`Rect`].
     pub fn with(self, rect: &Rect) -> Self {
-        self.at(rect.position).size(rect.size)
+        self.at(rect.position).size(rect.size).pivot(Pivot::TopLeft)
     }
     /// Sets the pivot point of the rectangle as a ratio.  
     /// Defaults to the top-left corner [`Pivot::TopLeft`]  

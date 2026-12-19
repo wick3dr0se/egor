@@ -148,7 +148,7 @@ impl EgorMap {
         }
     }
 
-    pub fn render(&mut self, gfx: &mut Graphics) {
+    pub fn render(&self, gfx: &mut Graphics) {
         let view = gfx.camera().viewport();
         let (tw, th) = self.tiled.tile_size();
 
