@@ -22,7 +22,6 @@ struct Resources {
     enemy_tex: Option<Texture>,
 }
 
-
 struct Bullet {
     pos: Vec2,
     vel: Vec2,
@@ -101,6 +100,12 @@ impl GameState {
             look: Vec2::ZERO,
         }
     }
+    fn bar(&self, fps: u32) -> String {
+        format!(
+            "WAVE {}      KILLS {}      HP {:.0}      FIRE {:.1}/s      SPREAD {}      FPS {}      WASD MOVE      MOUSE AIM      CLICK FIRE      ",
+            self.wave, self.kills, self.player.hp, self.fire_rate, self.spread, fps
+        )
+    }
 }
 
 impl GameState {
@@ -122,7 +127,6 @@ impl GameState {
                 let offscreen = (b.pos - self.player.pos).length() > 2000.0;
                 if offscreen || map.solid_at(b.pos) {
                     b.flash = Some(1.0);
-                
                 }
                 true
             }
@@ -172,14 +176,11 @@ fn spawn_bullets(from: Vec2, dir: Vec2, count: usize) -> Vec<Bullet> {
             Bullet {
                 pos: from,
                 vel: Vec2::from_angle(-a) * 500.0,
-                flash: None
+                flash: None,
             }
         })
         .collect()
 }
-
-
-
 
 fn main() {
     let mut map = EgorMap::new(include_str!("../assets/map.json"));
@@ -188,11 +189,12 @@ fn main() {
 
     let mut res = Resources::default();
 
-    App::new(AppConfig {
+    let app = App::new(AppConfig {
         title: "Egor Shooter Demo".into(),
-        ..Default::default()
-    })
-    .run(
+        ..AppConfig::default()
+    });
+
+    app.run(
         move |FrameContext {
                   gfx,
                   input,
@@ -230,10 +232,7 @@ fn main() {
                 .layer(50)
                 .screen();
 
-            let line = format!(
-                "WAVE {}      KILLS {}      HP {:.0}      FIRE {:.1}/s      SPREAD {}      FPS {}      WASD MOVE      MOUSE AIM      CLICK FIRE      ",
-                state.wave, state.kills, state.player.hp, state.fire_rate, state.spread, timer.fps
-            );
+            let line = state.bar(timer.fps);
             let span = 1300.0;
             let offset = state.ticker % span;
             gfx.with_clip(bar, |gfx| {
@@ -262,7 +261,10 @@ fn main() {
                     .color(Color::RED)
                     .size(24.0)
                     .bold()
-                    .in_rect(Rect::new(Vec2::ZERO + vec2(0.0, 48.0), screen_size), Align::MiddleCenter);
+                    .in_rect(
+                        Rect::new(Vec2::ZERO + vec2(0.0, 48.0), screen_size),
+                        Align::MiddleCenter,
+                    );
                 return;
             }
 
@@ -309,23 +311,20 @@ fn main() {
                 state.fire_cd = 1.0 / state.fire_rate;
                 state.spin -= aim_dir.x * 0.02;
             }
-
             {
                 // apply movement
-                for  e in state.enemies.iter_mut() {
+                for e in state.enemies.iter_mut() {
                     let to_player = state.player.pos - e.pos;
-                    e.vel = to_player.normalize_or_zero();     
+                    e.vel = to_player.normalize_or_zero();
                     e.walk(&map, timer.delta);
                     if to_player.length() < PLAYER_RADIUS {
                         state.player.hit(1.0);
-                        
                         if state.player.hp <= 0.0 {
                             state.game_over = true;
                         }
                     }
                     e.flash = (e.flash - timer.delta).max(0.0);
                 }
-                
                 let dx = input.keys_held(&[KeyCode::KeyD, KeyCode::ArrowRight]) as i8
                     - input.keys_held(&[KeyCode::KeyA, KeyCode::ArrowLeft]) as i8;
                 let dy = input.keys_held(&[KeyCode::KeyS, KeyCode::ArrowDown]) as i8
@@ -334,15 +333,12 @@ fn main() {
                 state.player.walk(&map, timer.delta);
                 state.player.flash = (state.player.flash - timer.delta).max(0.0);
             }
-
             {
                 // hits
                 state.update_bullets(&map, timer.delta);
-                
                 let enemies_before = state.enemies.len();
                 state.enemies.retain(|e| e.hp > 0.0 || e.flash > 0.0);
                 state.kills += enemies_before - state.enemies.len();
-                
                 if state.enemies.is_empty() {
                     state.wave += 1;
                     if state.wave.is_multiple_of(3) {
@@ -362,12 +358,16 @@ fn main() {
                     );
                 }
             }
-            
-
             for b in state.bullets.iter() {
-                let (angle, color) = b.flash.map(|f| (f * 12345.0, Color::new([1., 1., f, 1.]))).unwrap_or((b.vel.to_angle(), Color::new([1., 1., 0., 1.])));
-                    gfx.rect().at(b.pos).size(BULLET_SIZE)
-                        .angle(angle).color(color);
+                let (angle, color) = b
+                    .flash
+                    .map(|f| (f * 12345.0, Color::new([1., 1., f, 1.])))
+                    .unwrap_or((b.vel.to_angle(), Color::new([1., 1., 0., 1.])));
+                gfx.rect()
+                    .at(b.pos)
+                    .size(BULLET_SIZE)
+                    .angle(angle)
+                    .color(color);
             }
 
             state.enemy_anim.update(timer.delta);
@@ -441,7 +441,6 @@ fn main() {
                     .texture(minimap.texture())
                     .screen();
             }
-
         },
-    );
+    )
 }
