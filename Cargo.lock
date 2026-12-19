@@ -666,6 +666,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "demo_egor_settings"
+version = "0.0.0"
+dependencies = [
+ "egor",
+]
+
+[[package]]
 name = "demo_egor_shooter"
 version = "0.0.0"
 dependencies = [
