@@ -3,12 +3,10 @@ use std::f32::consts::TAU;
 use egor::{
     math::{Vec2, vec2},
     render::{Color, Graphics},
-    time::FrameTimer,
 };
 use rand::Rng;
-use secs::World;
 
-struct LightningSeg {
+pub struct LightningSeg {
     a: Vec2,
     b: Vec2,
     life: f32,
@@ -17,12 +15,13 @@ struct LightningSeg {
 }
 
 pub fn spawn(
-    world: &World,
+    segs: &mut Vec<LightningSeg>,
     rng: &mut impl Rng,
     mut start: Vec2,
     target: Vec2,
     depth: usize,
     branch: u8,
+    max_forks: u8,
 ) {
     if depth > 4 {
         return;
@@ -43,16 +42,20 @@ pub fn spawn(
         );
         let next = start + seg_dir * step_len;
 
-        world.spawn((LightningSeg {
+        segs.push(LightningSeg {
             a: start,
             b: next,
             life: rng.gen_range(0.12..0.22),
             glow: rng.gen_range(0.7..1.0),
             thickness,
-        },));
+        });
 
-        if branch < 3 && rng.gen_bool(0.5) {
-            let forks = if branch == 0 { rng.gen_range(1..3) } else { 1 };
+        if branch < 3 && max_forks > 0 && rng.gen_bool(0.5) {
+            let forks = if branch == 0 {
+                rng.gen_range(1..=max_forks)
+            } else {
+                1
+            };
             for _ in 0..forks {
                 let fork_angle: f32 = rng.gen_range(-TAU / 3.0..TAU / 3.0);
                 let fork_dir = vec2(
@@ -61,12 +64,13 @@ pub fn spawn(
                 );
                 let fork_len: f32 = rng.gen_range(40.0..100.0) / (branch as f32 + 1.0);
                 spawn(
-                    world,
+                    segs,
                     rng,
                     start,
                     start + fork_dir * fork_len,
                     depth + 1,
                     branch + 1,
+                    max_forks,
                 );
             }
         }
@@ -76,12 +80,14 @@ pub fn spawn(
     }
 }
 
-pub fn update(world: &World, timer: &FrameTimer, gfx: &mut Graphics) {
-    world.query(|e, s: &mut LightningSeg| {
-        s.life -= timer.delta;
+pub fn update(segs: &mut Vec<LightningSeg>, dt: f32, gfx: &mut Graphics) {
+    let mut i = 0;
+    while i < segs.len() {
+        let s = &mut segs[i];
+        s.life -= dt;
         if s.life <= 0.0 {
-            world.despawn(e);
-            return;
+            segs.swap_remove(i);
+            continue;
         }
 
         let alpha = s.life * s.glow;
@@ -97,5 +103,6 @@ pub fn update(world: &World, timer: &FrameTimer, gfx: &mut Graphics) {
             .points(&[s.a, s.b])
             .thickness(s.thickness)
             .color(Color::new([1.0, 1.0, 1.0, alpha]));
-    });
+        i += 1;
+    }
 }

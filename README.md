@@ -122,7 +122,7 @@ pub fn main() {
 }
 ```
 
-The `egor::main!(main)` macro defines the required `android_main()` entry point on Android and forwards execution to your `main()` function. On other platforms it expands to nothing (see the secs_particles demo for reference)
+The `egor::main!(main)` macro defines the required `android_main()` entry point on Android and forwards execution to your `main()` function. On other platforms it expands to nothing (see the [particles demo](demos/particles) for reference)
 
 Add an Android build target (if needed):
 
@@ -151,7 +151,7 @@ rustup target add aarch64-apple-ios
 rustup target add aarch64-apple-ios-sim
 ```
 
-Egor defers iOS toolchain setup to Xcode. An iOS app is a bundle whose executable is the binary cargo builds, so build for the target and copy it in:
+Egor defers iOS toolchain setup to [Xcode](https://developer.apple.com/xcode/). An iOS app is a bundle whose executable is the binary cargo builds, so build for the target and copy it in:
 
 ```bash
 cargo build --release --target aarch64-apple-ios-sim

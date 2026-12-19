@@ -656,13 +656,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "demo_egor_secs_particles"
+name = "demo_egor_particles"
 version = "0.0.0"
 dependencies = [
  "egor",
  "getrandom 0.2.17",
  "rand 0.8.5",
- "secs",
 ]
 
 [[package]]
@@ -937,15 +936,6 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
-name = "elsa"
-version = "1.11.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9abf33c656a7256451ebb7d0082c5a471820c31269e49d807c538c252352186e"
-dependencies = [
- "stable_deref_trait",
-]
 
 [[package]]
 name = "emath"
@@ -2649,14 +2639,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "secs"
-version = "0.1.0"
-source = "git+https://github.com/wick3dr0se/secs#53740c7d13eb79c2b11baabb4f0ce456d01b6cc9"
-dependencies = [
- "elsa",
-]
-
-[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2821,12 +2803,6 @@ checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
 dependencies = [
  "bitflags 2.13.2",
 ]
-
-[[package]]
-name = "stable_deref_trait"
-version = "1.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "static_assertions"
