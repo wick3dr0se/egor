@@ -27,20 +27,37 @@ pub struct BorderRadii {
 
 const MIN_THICKNESS: f32 = 0.001;
 
-/// The point a rectangle rotates and is positioned around
+/// The point a rectangle rotates around
+#[derive(Clone, Copy, Default)]
 pub enum Pivot {
-    Center,
+    #[default]
     TopLeft,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+    Center,
+}
+
+impl From<Pivot> for Vec2 {
+    fn from(value: Pivot) -> Self {
+        match value {
+            Pivot::TopLeft => Vec2::NEG_ONE,
+            Pivot::TopRight => Vec2::new(1., -1.),
+            Pivot::BottomRight => Vec2::ONE,
+            Pivot::BottomLeft => Vec2::new(-1., 1.),
+            Pivot::Center => Vec2::ZERO,
+        }
+    }
 }
 
 /// Builder for (textured) rectangles, drawn on `Drop`
 pub struct RectangleBuilder<'a> {
     batch: &'a mut BatchList,
     key: BatchKey,
-    pivot: Pivot,
+    pivot: Vec2,
     position: Vec2,
     size: Vec2,
-    rotation: f32,
+    angle: f32,
     color: Color,
     uvs: [f32; 4],
 }
@@ -69,24 +86,25 @@ impl<'a> RectangleBuilder<'a> {
         Self {
             batch,
             key,
-            pivot: Pivot::TopLeft,
+            pivot: Pivot::default().into(),
             position: Vec2::ZERO,
             size: vec2(64.0, 64.0),
-            rotation: 0.0,
+            angle: 0.0,
             color: Color::WHITE,
             uvs: [0.0, 0.0, 1.0, 1.0],
         }
     }
     /// Sets the position & size from a [`Rect`].
-    pub fn with(mut self, rect: &Rect) -> Self {
-        self.position = rect.position;
-        self.size = rect.size;
-        self
+    pub fn with(self, rect: &Rect) -> Self {
+        self.at(rect.position).size(rect.size).pivot(Pivot::TopLeft)
     }
-    /// Sets the pivot point of the rectangle.
-    /// Defaults to [`Pivot::TopLeft`]
-    pub fn pivot(mut self, pivot: Pivot) -> Self {
-        self.pivot = pivot;
+    /// Sets the pivot point of the rectangle as a ratio.  
+    /// Defaults to the top-left corner [`Pivot::TopLeft`]  
+    /// Pass pivots like [`Pivot::Center`], [`Pivot::BottomRight`] etc,  
+    /// or pass a [`Vec2`] that will get scaled by the rectangle's size,  
+    /// with the center being at [`Vec2::ZERO`] and top-left at [`Vec2::NEG_ONE`]  
+    pub fn pivot(mut self, pivot: impl Into<Vec2>) -> Self {
+        self.pivot = pivot.into();
         self
     }
     /// Sets the world-space position of the rectangle
@@ -104,10 +122,10 @@ impl<'a> RectangleBuilder<'a> {
         self.color = color;
         self
     }
-    /// Sets rotation (in radians) around the rectangle's center
+    /// Sets angle (in radians) around the rectangle's pivot
     /// 0 radians points up (positive Y), increasing clockwise
-    pub fn rotate(mut self, angle: f32) -> Self {
-        self.rotation = angle + std::f32::consts::FRAC_PI_2;
+    pub fn angle(mut self, angle: f32) -> Self {
+        self.angle = angle + std::f32::consts::FRAC_PI_2;
         self
     }
     /// The texture this draw samples, or solid white without one
@@ -133,22 +151,12 @@ impl<'a> RectangleBuilder<'a> {
 
 impl Drop for RectangleBuilder<'_> {
     fn drop(&mut self) {
-        let offset = match self.pivot {
-            Pivot::TopLeft => Vec2::ZERO,
-            Pivot::Center => -self.size / 2.0,
-        };
-        let center = self.position + offset + self.size / 2.0;
-        let rot = Mat2::from_angle(self.rotation);
-        let (col0, col1) = (rot.x_axis * self.size.x, rot.y_axis * self.size.y);
+        let matrix = Mat2::from_angle(self.angle) * Mat2::from_diagonal(self.size);
+        let center = self.position + matrix * self.pivot * -0.5;
         let color = self.color.components();
 
         self.batch.push_instance(
-            Instance::new(
-                [col0.x, col0.y, col1.x, col1.y],
-                [center.x, center.y],
-                color,
-                self.uvs,
-            ),
+            Instance::new(matrix.to_cols_array(), center.to_array(), color, self.uvs),
             self.key,
         );
     }

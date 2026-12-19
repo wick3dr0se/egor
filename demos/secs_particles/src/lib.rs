@@ -234,17 +234,17 @@ pub fn main() {
             gfx.rect()
                 .at(ice.pos)
                 .size(Vec2::splat(ice.size * 1.2))
-                .rotate(ice.rotation)
+                .angle(ice.rotation)
                 .color(Color::new([0.5, 0.7, 1.0, 0.3]));
             gfx.rect()
                 .at(ice.pos)
                 .size(Vec2::splat(ice.size))
-                .rotate(ice.rotation)
+                .angle(ice.rotation)
                 .color(Color::new([0.7, 0.9, 1.0, 0.9]));
             gfx.rect()
                 .at(ice.pos)
                 .size(Vec2::splat(ice.size * 0.5))
-                .rotate(ice.rotation)
+                .angle(ice.rotation)
                 .color(Color::new([0.9, 0.95, 1.0, 0.8]));
         });
 
@@ -286,7 +286,7 @@ pub fn main() {
                     gfx.rect()
                         .at(p.pos)
                         .size(Vec2::splat(p.size * t))
-                        .rotate(p.life * 3.0)
+                        .angle(p.life * 3.0)
                         .color(Color::new([p.color[0], p.color[1], p.color[2], t * 0.9]));
                 }
             }
