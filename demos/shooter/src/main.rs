@@ -334,7 +334,7 @@ fn main() {
             for b in &mut state.bullets {
                 b.rect.translate(b.vel * timer.delta);
                 let angle = b.vel.y.atan2(b.vel.x);
-                gfx.rect().with(&b.rect).rotate(angle).color(Color::BLUE);
+                gfx.rect().with(&b.rect).angle(angle).color(Color::BLUE);
             }
 
             state.enemy_anim.update(timer.delta);
@@ -350,7 +350,7 @@ fn main() {
                 e.flash = (e.flash - timer.delta).max(0.0);
                 gfx.rect()
                     .with(&e.rect)
-                    .rotate(angle)
+                    .angle(angle)
                     .color(if e.flash > 0.0 {
                         Color::RED
                     } else {
@@ -377,7 +377,7 @@ fn main() {
 
             gfx.rect()
                 .with(&state.player.rect)
-                .rotate(angle)
+                .angle(angle)
                 .color(if state.player.flash > 0.0 {
                     Color::RED
                 } else {
