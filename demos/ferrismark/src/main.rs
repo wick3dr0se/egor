@@ -1,8 +1,8 @@
 use egor::{
     app::{App, AppConfig, FrameContext},
     input::MouseButton,
-    math::{Vec2, vec2},
-    render::{Color, Texture},
+    math::{Rect, Vec2, vec2},
+    render::{Align, Color, Texture},
 };
 use rand::{Rng, rngs::ThreadRng};
 
@@ -71,9 +71,13 @@ fn main() {
             }
 
             gfx.text("Egor Ferrismark")
-                .at((size.x / 2.0 - 50.0, 20.0))
                 .size(20.0)
-                .color(Color::WHITE);
+                .bold()
+                .color(Color::WHITE)
+                .in_rect(
+                    Rect::new(Vec2::ZERO, vec2(size.x, 50.0)),
+                    Align::MiddleCenter,
+                );
             gfx.text(&format!("Crabs: {}", crabs.len()))
                 .at(vec2(10.0, 10.0))
                 .color(Color::WHITE);
