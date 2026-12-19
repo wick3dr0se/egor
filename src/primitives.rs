@@ -104,7 +104,7 @@ impl<'a> RectangleBuilder<'a> {
     /// or pass a [`Vec2`] that will get scaled by the rectangle's size,  
     /// with the center being at [`Vec2::ZERO`] and top-left at [`Vec2::NEG_ONE`]  
     pub fn pivot(mut self, pivot: impl Into<Vec2>) -> Self {
-        self.pivot = pivot.into() * -0.5;
+        self.pivot = pivot.into();
         self
     }
     /// Sets the world-space position of the rectangle
@@ -152,7 +152,7 @@ impl<'a> RectangleBuilder<'a> {
 impl Drop for RectangleBuilder<'_> {
     fn drop(&mut self) {
         let matrix = Mat2::from_angle(self.angle) * Mat2::from_diagonal(self.size);
-        let center = self.position + matrix * self.pivot;
+        let center = self.position + matrix * self.pivot * -0.5;
         let color = self.color.components();
 
         self.batch.push_instance(
