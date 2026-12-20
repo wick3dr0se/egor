@@ -17,6 +17,7 @@
 ## Features
 
 - **Shapes and paths:** rectangles with rotation and pivots, polygons, polylines and filled or stroked curves
+- **Anti-aliasing:** optional 2x, 4x, 8x or 16x MSAA for shape edges via `App::msaa`, off by default
 - **Text:** glyphs rasterized from loaded fonts, with size, color, alignment and anchoring; batches, clips and layers like a shape
 - **Textures:** loaded from bytes or raw pixels, updated in place and filtered
 - **Camera:** zoom, rotation and panning, with world/screen coordinates
@@ -214,7 +215,7 @@ the rebuild shows on screen.
 `egor::render::render_image` draws one frame into a buffer, no window and no event loop:
 
 ```rust
-let pixels = egor::render::render_image(640, 360, |gfx| {
+let pixels = egor::render::render_image(640, 360, Msaa::Off, |gfx| {
     gfx.clear(Color::BLACK);
     gfx.rect().screen().at(pos).size(size).color(Color::WHITE);
     gfx.text("hello").at(pos).size(32.0);

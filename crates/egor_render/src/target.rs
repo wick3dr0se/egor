@@ -1,9 +1,10 @@
 use wgpu::{
-    Adapter, CommandEncoder, CurrentSurfaceTexture, Device, Extent3d, Instance, PresentMode,
-    Surface, SurfaceConfiguration, SurfaceTarget, Texture as WgpuTexture, TextureDescriptor,
+    CommandEncoder, CurrentSurfaceTexture, Device, Extent3d, PresentMode, Surface,
+    SurfaceConfiguration, SurfaceTarget, Texture as WgpuTexture, TextureDescriptor,
     TextureDimension, TextureFormat, TextureUsages, TextureView, WindowHandle,
 };
 
+use crate::Gpu;
 use crate::batch::GeometryBatch;
 use crate::frame::Presentable;
 use crate::texture::{Texture, Textures};
@@ -12,32 +13,55 @@ use crate::texture::{Texture, Textures};
 pub trait RenderTarget {
     fn format(&self) -> TextureFormat;
     fn size(&self) -> (u32, u32);
-    /// Returns the view and optionally something that must be presented (swapchain)
-    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Presentable)>;
+    /// Returns the view to draw into, the resolve target when multisampled, and
+    /// optionally something that must be presented (swapchain)
+    fn acquire(
+        &mut self,
+        device: &Device,
+    ) -> Option<(TextureView, Option<TextureView>, Presentable)>;
 }
 
-/// Renders to the window's backbuffer (swapchain)
+/// Renders to a window's backbuffer (swapchain)
+///
+/// When the renderer uses MSAA, [`RenderTarget::acquire`] hands back the multisampled
+/// view and the surface view it resolves into.
 pub struct Backbuffer {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
+    samples: u32,
+    _msaa_texture: Option<WgpuTexture>,
+    msaa_view: Option<TextureView>,
 }
 
 impl Backbuffer {
     pub(crate) fn new(
-        instance: &Instance,
-        adapter: &Adapter,
-        device: &Device,
+        gpu: &Gpu,
         window: impl Into<SurfaceTarget<'static>> + WindowHandle,
         w: u32,
         h: u32,
         vsync: bool,
+        samples: u32,
     ) -> Self {
-        let surface = instance.create_surface(window).unwrap();
-        let (w, h) = fit_to_limits(device, w, h);
-        let mut config = surface.get_default_config(adapter, w, h).unwrap();
+        let surface = gpu.instance.create_surface(window).unwrap();
+        let (w, h) = fit_to_limits(&gpu.device, w, h);
+        let mut config = surface.get_default_config(&gpu.adapter, w, h).unwrap();
         config.present_mode = present_mode(vsync);
-        surface.configure(device, &config);
-        Self { surface, config }
+        surface.configure(&gpu.device, &config);
+        let (msaa_texture, msaa_view) = create_msaa(
+            &gpu.device,
+            "Backbuffer MSAA",
+            config.width,
+            config.height,
+            config.format,
+            samples,
+        );
+        Self {
+            surface,
+            config,
+            samples,
+            _msaa_texture: msaa_texture,
+            msaa_view,
+        }
     }
 }
 
@@ -50,11 +74,21 @@ impl RenderTarget for Backbuffer {
         (self.config.width, self.config.height)
     }
 
-    fn acquire(&mut self, device: &Device) -> Option<(TextureView, Presentable)> {
+    fn acquire(
+        &mut self,
+        device: &Device,
+    ) -> Option<(TextureView, Option<TextureView>, Presentable)> {
         match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(surface_texture) => {
                 let view = surface_texture.texture.create_view(&Default::default());
-                Some((view, Presentable::Surface(surface_texture)))
+                match &self.msaa_view {
+                    Some(msaa) => Some((
+                        msaa.clone(),
+                        Some(view),
+                        Presentable::Surface(surface_texture),
+                    )),
+                    None => Some((view, None, Presentable::Surface(surface_texture))),
+                }
             }
             // usable, but wgpu wants a reconfigure, so skip this frame instead
             CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -82,12 +116,52 @@ impl Backbuffer {
         let (w, h) = fit_to_limits(device, w, h);
         (self.config.width, self.config.height) = (w, h);
         self.surface.configure(device, &self.config);
+        let (msaa_texture, msaa_view) = create_msaa(
+            device,
+            "Backbuffer MSAA",
+            w,
+            h,
+            self.config.format,
+            self.samples,
+        );
+        self._msaa_texture = msaa_texture;
+        self.msaa_view = msaa_view;
     }
 
     pub fn set_vsync(&mut self, device: &Device, on: bool) {
         self.config.present_mode = present_mode(on);
         self.surface.configure(device, &self.config);
     }
+}
+
+/// Create the multisampled color attachment when samples exceed one
+fn create_msaa(
+    device: &Device,
+    label: &str,
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+    samples: u32,
+) -> (Option<WgpuTexture>, Option<TextureView>) {
+    if samples <= 1 {
+        return (None, None);
+    }
+    let texture = device.create_texture(&TextureDescriptor {
+        label: Some(label),
+        size: Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: samples,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    (Some(texture), Some(view))
 }
 
 fn present_mode(vsync: bool) -> PresentMode {
@@ -109,6 +183,8 @@ pub struct OffscreenTarget {
     render_texture: WgpuTexture,
     render_view: TextureView,
     sample_texture: WgpuTexture,
+    _msaa_texture: Option<WgpuTexture>,
+    msaa_view: Option<TextureView>,
     format: TextureFormat,
     width: u32,
     height: u32,
@@ -128,6 +204,7 @@ impl OffscreenTarget {
         width: u32,
         height: u32,
         format: TextureFormat,
+        samples: u32,
     ) -> Self {
         let render_texture = device.create_texture(&TextureDescriptor {
             label: Some("Offscreen Render Texture"),
@@ -161,12 +238,16 @@ impl OffscreenTarget {
 
         let render_view = render_texture.create_view(&Default::default());
         let sample_view = sample_texture.create_view(&Default::default());
+        let (msaa_texture, msaa_view) =
+            create_msaa(device, "Offscreen MSAA", width, height, format, samples);
         let texture_id = textures.insert_offscreen(device, &sample_view);
 
         Self {
             render_texture,
             render_view,
             sample_texture,
+            _msaa_texture: msaa_texture,
+            msaa_view,
             format,
             width,
             height,
@@ -219,8 +300,16 @@ impl OffscreenTarget {
     }
 
     /// The attachment draws go into, for a caller running its own pass over it
+    ///
+    /// With MSAA this is the multisampled view; pair it with [`Self::resolve_view`]
+    /// as the pass's resolve target so the samples reach the single-sampled texture.
     pub fn render_view(&self) -> &TextureView {
-        &self.render_view
+        self.msaa_view.as_ref().unwrap_or(&self.render_view)
+    }
+
+    /// The single-sampled view a multisampled pass resolves into, `None` at 1x
+    pub fn resolve_view(&self) -> Option<&TextureView> {
+        self.msaa_view.as_ref().map(|_| &self.render_view)
     }
 
     /// Copy render texture into sample texture so it can be sampled
@@ -249,8 +338,9 @@ impl RenderTarget for OffscreenTarget {
         (self.width, self.height)
     }
 
-    fn acquire(&mut self, _: &Device) -> Option<(TextureView, Presentable)> {
+    fn acquire(&mut self, _: &Device) -> Option<(TextureView, Option<TextureView>, Presentable)> {
         // no presentation needed for offscreen targets
-        Some((self.render_view.clone(), Presentable::Offscreen))
+        let resolve = self.resolve_view().cloned();
+        Some((self.render_view().clone(), resolve, Presentable::Offscreen))
     }
 }

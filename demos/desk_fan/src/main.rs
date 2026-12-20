@@ -1,7 +1,7 @@
 use egor::{
     app::{App, AppConfig, FrameContext},
     math::vec2,
-    render::Color,
+    render::{Color, Msaa},
 };
 
 struct GameState {
@@ -14,6 +14,7 @@ fn main() {
         title: "Egor Desk Fan Demo".into(),
         ..Default::default()
     })
+    .msaa(Msaa::X4)
     .run(move |FrameContext { gfx, timer, .. }| {
         let speed = 5.8;
         state.rotation += speed * timer.delta;

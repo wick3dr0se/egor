@@ -1,7 +1,7 @@
 #[cfg(feature = "text")]
 use egor_render::text::TextSystem;
 use egor_render::{
-    ClipRect, MemoryHints, Renderer, Shader, ShaderId, Space, Texture, TextureFilter,
+    ClipRect, MemoryHints, Msaa, Renderer, Shader, ShaderId, Space, Texture, TextureFilter,
     TextureFormat, Uniform,
     batch::{BatchKey, BatchList, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
@@ -22,9 +22,15 @@ use crate::{
 ///
 /// Top row first, tightly packed, `width * height * 4` bytes. For tests, thumbnails
 /// and hosts with no display; adapters come from the usual wgpu backend selection.
-pub fn render_image(width: u32, height: u32, mut draw: impl FnMut(&mut Graphics)) -> Vec<u8> {
+/// `msaa` selects geometry edge sampling; [`Msaa::Off`] matches the default window path.
+pub fn render_image(
+    width: u32,
+    height: u32,
+    msaa: Msaa,
+    mut draw: impl FnMut(&mut Graphics),
+) -> Vec<u8> {
     let format = TextureFormat::Rgba8UnormSrgb;
-    let mut renderer = Renderer::headless(width, height, MemoryHints::Performance);
+    let mut renderer = Renderer::headless(width, height, MemoryHints::Performance, msaa);
     let mut batches = BatchList::new(
         GeometryBatch::DEFAULT_MAX_VERTICES,
         GeometryBatch::DEFAULT_MAX_INDICES,
@@ -383,7 +389,8 @@ mod tests {
     fn has_adapter() -> bool {
         static AVAILABLE: OnceLock<bool> = OnceLock::new();
         *AVAILABLE.get_or_init(|| {
-            let available = Renderer::try_headless(1, 1, MemoryHints::Performance).is_some();
+            let available =
+                Renderer::try_headless(1, 1, MemoryHints::Performance, Msaa::Off).is_some();
             if !available {
                 eprintln!("no adapter: skipping the pixel tests");
             }
@@ -448,7 +455,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| gfx.clear(Color::BLACK));
+        let pixels = render_image(W, H, Msaa::Off, |gfx| gfx.clear(Color::BLACK));
         assert_eq!(pixels.len(), (W * H * 4) as usize);
     }
 
@@ -457,7 +464,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| gfx.clear(Color::WHITE));
+        let pixels = render_image(W, H, Msaa::Off, |gfx| gfx.clear(Color::WHITE));
         for (x, y) in [
             (0, 0),
             (W - 1, 0),
@@ -475,7 +482,7 @@ mod tests {
             return;
         }
         // a target cleared inside its own pass; the frame itself is never cleared
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             let mut target = gfx.create_offscreen(32, 32);
             gfx.render_offscreen(&mut target, |gfx| gfx.clear(Color::RED));
         });
@@ -487,7 +494,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        render_image(W, H, |gfx| {
+        render_image(W, H, Msaa::Off, |gfx| {
             let mut target = gfx.create_offscreen(32, 32);
             gfx.render_offscreen(&mut target, |gfx| gfx.clear(Color::RED));
             for x in [0.0, 24.0] {
@@ -512,7 +519,7 @@ mod tests {
         }
         // the second pass clears and draws one centred rect; the first pass's rect in
         // the corner must not come back with the reused geometry
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             let mut target = gfx.create_offscreen(64, 64);
             let quad = |gfx: &mut Graphics, at: Vec2| {
                 gfx.rect()
@@ -562,7 +569,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.rect()
                 .screen()
@@ -581,7 +588,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.text("egor")
                 .at(Vec2::new(20.0, 60.0))
@@ -600,7 +607,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let later_draw = render_image(W, H, |gfx| {
+        let later_draw = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.rect()
                 .screen()
@@ -615,7 +622,7 @@ mod tests {
         });
         black(&later_draw, 75, 75);
 
-        let lower_layer = render_image(W, H, |gfx| {
+        let lower_layer = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.rect()
                 .screen()
@@ -637,7 +644,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.with_clip(
                 Rect::new(Vec2::new(50.0, 50.0), Vec2::new(60.0, 40.0)),
@@ -660,7 +667,7 @@ mod tests {
         if !has_adapter() {
             return;
         }
-        let pixels = render_image(W, H, |gfx| {
+        let pixels = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.with_clip(
                 Rect::new(Vec2::new(50.0, 50.0), Vec2::new(100.0, 60.0)),
@@ -684,7 +691,7 @@ mod tests {
         black(&pixels, 20, 20);
 
         // once the inner block ends the outer clip is in force again
-        let restored = render_image(W, H, |gfx| {
+        let restored = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.with_clip(
                 Rect::new(Vec2::new(50.0, 50.0), Vec2::new(100.0, 60.0)),
@@ -705,7 +712,7 @@ mod tests {
         black(&restored, 180, 120);
 
         // disjoint clips intersect to nothing, so the draw is dropped rather than clamped
-        let empty = render_image(W, H, |gfx| {
+        let empty = render_image(W, H, Msaa::Off, |gfx| {
             gfx.clear(Color::BLACK);
             gfx.with_clip(
                 Rect::new(Vec2::new(0.0, 0.0), Vec2::new(40.0, 40.0)),
@@ -734,7 +741,7 @@ mod tests {
             return;
         }
         let draw = |rotation: f32| {
-            render_image(W, H, move |gfx| {
+            render_image(W, H, Msaa::Off, move |gfx| {
                 gfx.clear(Color::BLACK);
                 gfx.camera().set_rotation(rotation);
                 gfx.rect()
@@ -762,5 +769,40 @@ mod tests {
             (x1 - cx).abs() < 10.0,
             "a quarter turn left the rect on the x axis"
         );
+    }
+
+    #[test]
+    fn msaa_blends_rotated_edges() {
+        if !has_adapter() {
+            return;
+        }
+        let supported = Renderer::try_headless(1, 1, MemoryHints::Performance, Msaa::X4)
+            .is_some_and(|renderer| renderer.samples() == 4);
+        if !supported {
+            return;
+        }
+        let draw = |msaa| {
+            render_image(W, H, msaa, |gfx| {
+                gfx.clear(Color::BLACK);
+                gfx.camera().set_rotation(0.4);
+                gfx.rect()
+                    .at(Vec2::new(W as f32 * 0.5 - 30.0, H as f32 * 0.5 - 20.0))
+                    .size(Vec2::new(60.0, 40.0))
+                    .color(Color::WHITE);
+            })
+        };
+        let blended = |pixels: &[u8]| {
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] > 0 && p[0] < 255)
+                .count()
+        };
+        let off = draw(Msaa::Off);
+        let on = draw(Msaa::X4);
+        assert_eq!(blended(&off), 0, "1x edges are binary");
+        assert!(blended(&on) > 0, "4x msaa should blend edge pixels");
+        white(&on, W / 2, H / 2);
     }
 }

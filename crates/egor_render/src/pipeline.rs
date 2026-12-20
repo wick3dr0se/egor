@@ -1,6 +1,6 @@
 use wgpu::{
     BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BlendState,
-    BufferBindingType, ColorTargetState, ColorWrites, Device, FragmentState,
+    BufferBindingType, ColorTargetState, ColorWrites, Device, FragmentState, MultisampleState,
     PipelineLayoutDescriptor, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType,
     ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureFormat, TextureSampleType,
     TextureViewDimension, VertexState, include_wgsl,
@@ -59,16 +59,22 @@ pub(crate) struct Pipelines {
     pending: Pending<ShaderId>,
     texture_layout: BindGroupLayout,
     pub camera_layout: BindGroupLayout,
+    samples: u32,
 }
 
 impl Pipelines {
     /// Creates all pipelines and bind group layouts for the given device and surface format
-    pub fn new(device: &Device, surface_format: TextureFormat) -> Self {
+    pub fn new(device: &Device, surface_format: TextureFormat, samples: u32) -> Self {
         let texture_layout = create_texture_bind_group_layout(device);
         let camera_layout = create_camera_bind_group_layout(device);
 
-        let primitive =
-            create_primitive_pipeline(device, surface_format, &texture_layout, &camera_layout);
+        let primitive = create_primitive_pipeline(
+            device,
+            surface_format,
+            &texture_layout,
+            &camera_layout,
+            samples,
+        );
 
         Self {
             primitive,
@@ -77,6 +83,7 @@ impl Pipelines {
             pending: Pending::new(),
             texture_layout,
             camera_layout,
+            samples,
         }
     }
 
@@ -94,6 +101,7 @@ impl Pipelines {
             surface_format,
             &self.texture_layout,
             &self.camera_layout,
+            self.samples,
             uniform_layouts,
             wgsl_source,
         );
@@ -200,6 +208,7 @@ fn create_primitive_pipeline(
     surface_format: TextureFormat,
     texture_layout: &BindGroupLayout,
     camera_layout: &BindGroupLayout,
+    samples: u32,
 ) -> RenderPipeline {
     let shader = device.create_shader_module(include_wgsl!("../shader.wgsl"));
 
@@ -220,7 +229,10 @@ fn create_primitive_pipeline(
         },
         primitive: Default::default(),
         depth_stencil: None,
-        multisample: Default::default(),
+        multisample: MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
@@ -248,6 +260,7 @@ fn create_custom_pipeline(
     surface_format: TextureFormat,
     texture_layout: &BindGroupLayout,
     camera_layout: &BindGroupLayout,
+    samples: u32,
     extra_layouts: &[&BindGroupLayout],
     wgsl_source: &str,
 ) -> RenderPipeline {
@@ -277,7 +290,10 @@ fn create_custom_pipeline(
         },
         primitive: Default::default(),
         depth_stencil: None,
-        multisample: Default::default(),
+        multisample: MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),

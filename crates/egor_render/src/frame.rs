@@ -19,11 +19,18 @@ impl Presentable {
 
 pub struct Frame {
     pub view: TextureView,
+    /// The single-sampled target [`Self::view`] resolves into when multisampled
+    pub resolve: Option<TextureView>,
     pub encoder: CommandEncoder,
     pub(crate) presentable: Presentable,
 }
 
 impl Frame {
+    /// The single-sampled view holding the drawn result, after any MSAA resolve
+    pub fn resolved_view(&self) -> &TextureView {
+        self.resolve.as_ref().unwrap_or(&self.view)
+    }
+
     pub(crate) fn finish(self, queue: &Queue) {
         queue.submit(Some(self.encoder.finish()));
         self.presentable.present(queue);

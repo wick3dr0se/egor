@@ -2,7 +2,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use egor_render::target::Backbuffer;
-use egor_render::{MemoryHints, Renderer, batch::GeometryBatch, vertex::Vertex};
+use egor_render::{MemoryHints, Msaa, Renderer, batch::GeometryBatch, vertex::Vertex};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -27,7 +27,11 @@ impl ApplicationHandler for MinimalApp {
         let window = Arc::new(event_loop.create_window(Default::default()).unwrap());
         let size = window.inner_size();
 
-        let renderer = pollster::block_on(Renderer::new(window.clone(), MemoryHints::Performance));
+        let renderer = pollster::block_on(Renderer::new(
+            window.clone(),
+            MemoryHints::Performance,
+            Msaa::Off,
+        ));
         let backbuffer = renderer.create_backbuffer(window.clone(), size.width, size.height, true);
 
         self.window = Some(window);
@@ -69,6 +73,7 @@ impl ApplicationHandler for MinimalApp {
                         let mut r_pass = Renderer::begin_render_pass(
                             &mut frame.encoder,
                             &frame.view,
+                            frame.resolve.as_ref(),
                             [0.0, 0.0, 0.0, 1.0],
                         );
                         r.draw_batch(

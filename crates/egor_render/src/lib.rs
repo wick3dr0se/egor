@@ -33,13 +33,95 @@ impl From<MemoryHints> for wgpu::MemoryHints {
     }
 }
 
+/// Multisample anti-aliasing for rendered geometry
+///
+/// 4x is guaranteed by WebGPU; 2x, 8x and 16x use adapter-specific format
+/// features where available and fall back to the highest supported lower count
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Msaa {
+    /// One sample per pixel, the default single-sample path
+    #[default]
+    Off,
+    /// Two samples resolved to one
+    X2,
+    /// Four samples resolved to one
+    X4,
+    /// Eight samples resolved to one
+    X8,
+    /// Sixteen samples resolved to one
+    X16,
+}
+
+impl Msaa {
+    pub(crate) fn samples(self) -> u32 {
+        match self {
+            Self::Off => 1,
+            Self::X2 => 2,
+            Self::X4 => 4,
+            Self::X8 => 8,
+            Self::X16 => 16,
+        }
+    }
+}
+
+/// Enable adapter-specific texture format features when the adapter exposes them
+fn device_features(adapter: &Adapter) -> wgpu::Features {
+    let mut features = wgpu::Features::empty();
+    if adapter
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+    {
+        features |= wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+    }
+    features
+}
+
+/// Whether the device can render and resolve `samples` for `format`
+fn supports_msaa(
+    adapter: &Adapter,
+    device: &wgpu::Device,
+    format: TextureFormat,
+    samples: u32,
+) -> bool {
+    if samples <= 1 {
+        return true;
+    }
+    let flags = adapter.get_texture_format_features(format).flags;
+    let adapter_specific = device
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    (samples == 4 || adapter_specific)
+        && flags.sample_count_supported(samples)
+        && flags.contains(TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+}
+
+/// Resolve the requested sample count, falling back to the highest supported lower count
+fn resolve_samples(
+    adapter: &Adapter,
+    device: &wgpu::Device,
+    format: TextureFormat,
+    msaa: Msaa,
+) -> u32 {
+    let requested = msaa.samples();
+    let mut samples = requested;
+    while samples > 1 && !supports_msaa(adapter, device, format, samples) {
+        samples /= 2;
+    }
+    if samples != requested {
+        eprintln!(
+            "{msaa:?} is not supported for {format:?} on this adapter, using sample count {samples} instead"
+        );
+    }
+    samples
+}
+
 use wgpu::{
     Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor,
     BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, Color, CommandEncoder, CommandEncoderDescriptor,
     DeviceDescriptor, Extent3d, Instance, InstanceDescriptor, LoadOp, MapMode, Operations,
     Origin3d, PollType, RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions,
     StoreOp, SurfaceTarget, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo,
-    TextureAspect, TextureView, WindowHandle,
+    TextureAspect, TextureFormatFeatureFlags, TextureView, WindowHandle,
     util::{BufferInitDescriptor, DeviceExt, new_instance_with_webgpu_detection},
 };
 
@@ -150,6 +232,7 @@ pub struct Renderer {
     screen_buffer: Buffer,
     target_size: (u32, u32),
     surface_format: TextureFormat,
+    samples: u32,
     uniforms: Uniforms,
     textures: Textures,
 }
@@ -157,10 +240,12 @@ pub struct Renderer {
 impl Renderer {
     /// Creates a renderer & initializes GPU state using the window's surface
     ///
-    /// Sets up wgpu, pipelines, default texture & camera resources
+    /// Sets up wgpu, pipelines, default texture & camera resources. `msaa` is
+    /// fixed for the renderer's lifetime, since every pipeline is built for it.
     pub async fn new(
         window: impl Into<SurfaceTarget<'static>> + WindowHandle,
         memory_hints: MemoryHints,
+        msaa: Msaa,
     ) -> Self {
         let instance = new_instance_with_webgpu_detection(
             InstanceDescriptor::new_without_display_handle_from_env(),
@@ -187,6 +272,7 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
                 required_limits,
+                required_features: device_features(&adapter),
                 memory_hints: memory_hints.into(),
                 ..Default::default()
             })
@@ -202,6 +288,7 @@ impl Renderer {
                 queue,
             },
             surface_config.format,
+            msaa,
         )
     }
 
@@ -209,12 +296,17 @@ impl Renderer {
     ///
     /// Frames render into an [`OffscreenTarget`]
     /// and come back through [`Self::read_target`].
-    pub fn headless(width: u32, height: u32, memory_hints: MemoryHints) -> Self {
-        Self::try_headless(width, height, memory_hints).expect("no usable adapter")
+    pub fn headless(width: u32, height: u32, memory_hints: MemoryHints, msaa: Msaa) -> Self {
+        Self::try_headless(width, height, memory_hints, msaa).expect("no usable adapter")
     }
 
     /// Builds a headless renderer, or `None` when the platform has no usable adapter
-    pub fn try_headless(width: u32, height: u32, memory_hints: MemoryHints) -> Option<Self> {
+    pub fn try_headless(
+        width: u32,
+        height: u32,
+        memory_hints: MemoryHints,
+        msaa: Msaa,
+    ) -> Option<Self> {
         pollster::block_on(async {
             let instance = new_instance_with_webgpu_detection(
                 InstanceDescriptor::new_without_display_handle_from_env(),
@@ -230,6 +322,7 @@ impl Renderer {
                     #[cfg(target_arch = "wasm32")]
                     required_limits: wgpu::Limits::downlevel_webgl2_defaults()
                         .using_resolution(adapter.limits()),
+                    required_features: device_features(&adapter),
                     memory_hints: memory_hints.into(),
                     ..Default::default()
                 })
@@ -244,13 +337,14 @@ impl Renderer {
                     queue,
                 },
                 TextureFormat::Rgba8UnormSrgb,
+                msaa,
             );
             renderer.set_target_size(width, height);
             Some(renderer)
         })
     }
 
-    fn assemble(gpu: Gpu, surface_format: TextureFormat) -> Self {
+    fn assemble(gpu: Gpu, surface_format: TextureFormat, msaa: Msaa) -> Self {
         #[cfg(feature = "log")]
         {
             let info = gpu.adapter.get_info();
@@ -263,9 +357,10 @@ impl Renderer {
             );
         }
 
+        let samples = resolve_samples(&gpu.adapter, &gpu.device, surface_format, msaa);
         let device = &gpu.device;
         let queue = &gpu.queue;
-        let pipelines = Pipelines::new(device, surface_format);
+        let pipelines = Pipelines::new(device, surface_format, samples);
 
         let quad_vertex_buffer = device.create_buffer_init(&BufferInitDescriptor {
             label: Some("Static Unit Quad VB"),
@@ -329,6 +424,7 @@ impl Renderer {
             screen_buffer,
             target_size: (1, 1),
             surface_format,
+            samples,
             uniforms,
             textures,
         }
@@ -344,15 +440,7 @@ impl Renderer {
         h: u32,
         vsync: bool,
     ) -> target::Backbuffer {
-        target::Backbuffer::new(
-            &self.gpu.instance,
-            &self.gpu.adapter,
-            &self.gpu.device,
-            window,
-            w,
-            h,
-            vsync,
-        )
+        target::Backbuffer::new(&self.gpu, window, w, h, vsync, self.samples)
     }
     /// Returns a reference to the underlying wgpu `Device`
     pub fn device(&self) -> &Device {
@@ -362,16 +450,21 @@ impl Renderer {
     pub fn queue(&self) -> &Queue {
         &self.gpu.queue
     }
+    /// The sample count the renderer uses, after any unsupported MSAA fallback
+    pub fn samples(&self) -> u32 {
+        self.samples
+    }
 
     /// Begins a frame with the given render target
     pub fn begin_frame(&mut self, target: &mut dyn RenderTarget) -> Option<Frame> {
-        let (view, presentable) = target.acquire(&self.gpu.device)?;
+        let (view, resolve, presentable) = target.acquire(&self.gpu.device)?;
         // scissor resets read this, so a raw consumer should not have to tell us
         let (w, h) = target.size();
         self.set_target_size(w, h);
         let encoder = self.gpu.device.create_command_encoder(&Default::default());
         Some(Frame {
             view,
+            resolve,
             encoder,
             presentable,
         })
@@ -404,7 +497,12 @@ impl Renderer {
 
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         {
-            let mut pass = Self::begin_render_pass(&mut encoder, target.render_view(), clear);
+            let mut pass = Self::begin_render_pass(
+                &mut encoder,
+                target.render_view(),
+                target.resolve_view(),
+                clear,
+            );
             for (key, batch) in geometry {
                 self.draw_batch(&mut pass, batch, *key);
             }
@@ -486,17 +584,19 @@ impl Renderer {
     /// Begins a render pass with the given encoder, target view and clear color.
     ///
     /// The color travels with the pass, so an offscreen target and the window each
-    /// clear to their own color.
+    /// clear to their own color. Pass `Some(resolve)` when `view` is multisampled,
+    /// so the samples land in the single-sampled target the caller reads or presents.
     pub fn begin_render_pass<'a>(
         encoder: &'a mut CommandEncoder,
         view: &'a TextureView,
+        resolve: Option<&'a TextureView>,
         clear: [f64; 4],
     ) -> RenderPass<'a> {
         encoder.begin_render_pass(&RenderPassDescriptor {
             color_attachments: &[Some(RenderPassColorAttachment {
                 view,
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: resolve,
                 ops: Operations {
                     load: LoadOp::Clear(Color {
                         r: clear[0],
@@ -612,7 +712,20 @@ impl Renderer {
         height: u32,
         format: TextureFormat,
     ) -> OffscreenTarget {
-        OffscreenTarget::new(&self.gpu.device, &mut self.textures, width, height, format)
+        if !supports_msaa(&self.gpu.adapter, &self.gpu.device, format, self.samples) {
+            panic!(
+                "{format:?} cannot resolve {}x MSAA on this adapter",
+                self.samples
+            );
+        }
+        OffscreenTarget::new(
+            &self.gpu.device,
+            &mut self.textures,
+            width,
+            height,
+            format,
+            self.samples,
+        )
     }
 
     /// Adds a new texture from image bytes, freed when the handle drops

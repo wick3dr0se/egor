@@ -16,7 +16,7 @@ pub use egor_app::{AppConfig, ControlFlow, FullscreenMode, WindowEvent};
 
 use egor_app::{AppHandler, AppRunner, LogicalSize, Window, input::Input, time::FrameTimer};
 use egor_render::{
-    MemoryHints, Renderer,
+    MemoryHints, Msaa, Renderer,
     target::{Backbuffer, RenderTarget},
 };
 
@@ -104,6 +104,7 @@ pub struct App {
     config: AppConfig,
     vsync: bool,
     memory_hints: MemoryHints,
+    msaa: Msaa,
     exit_requested: bool,
     #[cfg(feature = "text")]
     text_system: Option<TextSystem>,
@@ -135,6 +136,7 @@ impl App {
             config,
             vsync,
             memory_hints: MemoryHints::Performance,
+            msaa: Msaa::Off,
             exit_requested: false,
             #[cfg(feature = "text")]
             text_system: None,
@@ -152,6 +154,15 @@ impl App {
     /// See [`MemoryHints`] for more
     pub fn memory_hints(mut self, hints: MemoryHints) -> Self {
         self.memory_hints = hints;
+        self
+    }
+
+    /// Set the multisample anti-aliasing used by the renderer and its targets
+    ///
+    /// Off by default, since MSAA multiplies color bandwidth; shapes render with
+    /// one sample per pixel unless this asks for a multisample [`Msaa`] setting.
+    pub fn msaa(mut self, msaa: Msaa) -> Self {
+        self.msaa = msaa;
         self
     }
 
@@ -224,7 +235,7 @@ impl AppHandler<Renderer> for App {
     }
 
     async fn with_resource(&mut self, window: Arc<Window>) -> Renderer {
-        let renderer = Renderer::new(window.clone(), self.memory_hints).await;
+        let renderer = Renderer::new(window.clone(), self.memory_hints, self.msaa).await;
         self.backbuffer = Some(Self::window_surface(&renderer, window, self.vsync));
         renderer
     }
@@ -327,12 +338,20 @@ impl AppHandler<Renderer> for App {
         text_system.flush(renderer);
 
         {
-            let mut r_pass = Renderer::begin_render_pass(&mut frame.encoder, &frame.view, clear);
+            let mut r_pass = Renderer::begin_render_pass(
+                &mut frame.encoder,
+                &frame.view,
+                frame.resolve.as_ref(),
+                clear,
+            );
 
             self.batches.draw(renderer, &mut r_pass);
         }
 
         self.batches.reset();
+
+        #[cfg(feature = "ui")]
+        let egui_view = frame.resolved_view().clone();
 
         #[cfg(feature = "ui")]
         {
@@ -341,7 +360,7 @@ impl AppHandler<Renderer> for App {
                 &device,
                 &queue,
                 &mut frame.encoder,
-                &frame.view,
+                &egui_view,
                 w,
                 h,
                 render_data,
