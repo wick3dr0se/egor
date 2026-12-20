@@ -76,7 +76,8 @@ impl GlyphAtlas {
         }
 
         self.pixels = vec![0; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize];
-        let texture = renderer.add_texture_raw(ATLAS_SIZE, ATLAS_SIZE, &self.pixels);
+        // sampled at raster size; mips would cost memory and regen on every glyph flush
+        let texture = renderer.add_texture_raw_unmipmapped(ATLAS_SIZE, ATLAS_SIZE, &self.pixels);
         let id = texture.id();
         self.texture = Some(texture);
         id

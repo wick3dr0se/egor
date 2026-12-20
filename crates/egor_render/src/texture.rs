@@ -1,15 +1,23 @@
+use std::sync::OnceLock;
+
 use wgpu::{
     AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, Device,
-    Extent3d, FilterMode, Origin3d, Queue, RenderPass, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect,
-    TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-    TextureView, TextureViewDimension,
+    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, Color,
+    ColorTargetState, ColorWrites, CommandEncoderDescriptor, Device, Extent3d, FilterMode,
+    FragmentState, LoadOp, MipmapFilterMode, Operations, Origin3d, PipelineLayoutDescriptor, Queue,
+    RenderPass, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
+    RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+    ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TexelCopyBufferLayout,
+    TexelCopyTextureInfo, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
+    VertexState,
 };
 
 use crate::{Pending, TextureRegion};
 
 /// How a texture is sampled when a texel does not land on a pixel centre
+///
+/// Loaded textures carry a mip chain; nearest and linear choose the matching mip filter too
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextureFilter {
     /// Sharp squares, for pixel art and tilesets
@@ -17,6 +25,165 @@ pub enum TextureFilter {
     Nearest,
     /// Smooth blends, for photographs and scaled sprites
     Linear,
+}
+
+/// The format shared by uploaded textures and the mip generator target
+const TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+
+/// Number of mip levels for a texture of this size
+fn mip_level_count(width: u32, height: u32) -> u32 {
+    let max = width.max(height);
+    if max == 0 { 1 } else { max.ilog2() + 1 }
+}
+
+const MIP_SHADER: &str = r#"
+@group(0) @binding(0)
+var src_texture: texture_2d<f32>;
+@group(0) @binding(1)
+var src_sampler: sampler;
+
+struct MipOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> MipOutput {
+    let positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+    let uvs = array<vec2<f32>, 3>(
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(2.0, 1.0),
+        vec2<f32>(0.0, -1.0),
+    );
+    var out: MipOutput;
+    out.position = vec4<f32>(positions[index], 0.0, 1.0);
+    out.uv = uvs[index];
+    return out;
+}
+
+@fragment
+fn fs_main(input: MipOutput) -> @location(0) vec4<f32> {
+    return textureSampleLevel(src_texture, src_sampler, input.uv, 0.0);
+}
+"#;
+
+/// Draws each mip level from the one above it on the GPU
+struct MipGenerator {
+    pipeline: OnceLock<RenderPipeline>,
+}
+
+impl MipGenerator {
+    fn new() -> Self {
+        Self {
+            pipeline: OnceLock::new(),
+        }
+    }
+
+    fn create_pipeline(device: &Device, layout: &BindGroupLayout) -> RenderPipeline {
+        let shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Mipmap Shader"),
+            source: ShaderSource::Wgsl(MIP_SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("Mipmap Pipeline Layout"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("Mipmap Pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(ColorTargetState {
+                    format: TEXTURE_FORMAT,
+                    blend: None,
+                    write_mask: ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn generate(
+        &self,
+        device: &Device,
+        queue: &Queue,
+        layout: &BindGroupLayout,
+        sampler: &Sampler,
+        texture: &wgpu::Texture,
+    ) {
+        let mip_levels = texture.mip_level_count();
+        if mip_levels <= 1 {
+            return;
+        }
+        let pipeline = self
+            .pipeline
+            .get_or_init(|| Self::create_pipeline(device, layout));
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
+            label: Some("Mipmap Generation"),
+        });
+        for level in 1..mip_levels {
+            let source = texture.create_view(&TextureViewDescriptor {
+                label: Some("Mip Source"),
+                base_mip_level: level - 1,
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let target = texture.create_view(&TextureViewDescriptor {
+                label: Some("Mip Target"),
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let bind_group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("Mip Bind Group"),
+                layout,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(&source),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::Sampler(sampler),
+                    },
+                ],
+            });
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Mipmap Pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::TRANSPARENT),
+                        store: StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        queue.submit(Some(encoder.finish()));
+    }
 }
 
 /// The samplers every texture can bind, one per filter mode
@@ -28,11 +195,16 @@ struct Samplers {
 impl Samplers {
     fn new(device: &Device) -> Self {
         let sampler = |filter: FilterMode| {
+            let mipmap_filter = match filter {
+                FilterMode::Nearest => MipmapFilterMode::Nearest,
+                FilterMode::Linear => MipmapFilterMode::Linear,
+            };
             device.create_sampler(&SamplerDescriptor {
                 address_mode_u: AddressMode::ClampToEdge,
                 address_mode_v: AddressMode::ClampToEdge,
                 mag_filter: filter,
                 min_filter: filter,
+                mipmap_filter,
                 ..Default::default()
             })
         };
@@ -48,6 +220,14 @@ impl Samplers {
             TextureFilter::Linear => &self.linear,
         }
     }
+}
+
+/// The bind layout, samplers and mip generator shared by every uploaded texture
+#[derive(Clone, Copy)]
+struct TextureContext<'a> {
+    layout: &'a BindGroupLayout,
+    samplers: &'a Samplers,
+    mips: &'a MipGenerator,
 }
 
 /// A GPU texture that can be bound in shaders for rendering
@@ -101,12 +281,21 @@ impl GpuTexture {
     fn from_bytes(
         device: &Device,
         queue: &Queue,
-        layout: &BindGroupLayout,
-        samplers: &Samplers,
+        context: TextureContext<'_>,
         data: &[u8],
         width: u32,
         height: u32,
+        mip_levels: u32,
     ) -> Self {
+        let TextureContext {
+            layout,
+            samplers,
+            mips,
+        } = context;
+        let mut usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+        if mip_levels > 1 {
+            usage |= TextureUsages::RENDER_ATTACHMENT;
+        }
         let texture = device.create_texture(&TextureDescriptor {
             label: None,
             size: Extent3d {
@@ -114,11 +303,11 @@ impl GpuTexture {
                 height,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: mip_levels,
             sample_count: 1,
             dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8UnormSrgb,
-            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            format: TEXTURE_FORMAT,
+            usage,
             view_formats: &[],
         });
 
@@ -141,6 +330,15 @@ impl GpuTexture {
                 depth_or_array_layers: 1,
             },
         );
+        if mip_levels > 1 {
+            mips.generate(
+                device,
+                queue,
+                layout,
+                samplers.get(TextureFilter::Linear),
+                &texture,
+            );
+        }
         let view = texture.create_view(&Default::default());
         let bind_groups = Self::create_bind_groups(device, layout, &view, samplers);
 
@@ -148,37 +346,6 @@ impl GpuTexture {
             texture: Some(texture),
             bind_groups,
         }
-    }
-
-    /// Write part of a texture without recreating it
-    fn write_region(&self, queue: &Queue, region: TextureRegion, data: &[u8]) {
-        let Some(texture) = &self.texture else {
-            return;
-        };
-
-        queue.write_texture(
-            TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: Origin3d {
-                    x: region.x,
-                    y: region.y,
-                    z: 0,
-                },
-                aspect: TextureAspect::All,
-            },
-            data,
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * region.width),
-                rows_per_image: Some(region.height),
-            },
-            Extent3d {
-                width: region.width,
-                height: region.height,
-                depth_or_array_layers: 1,
-            },
-        );
     }
 
     /// Creates a bindable texture from an existing GPU texture view.
@@ -201,21 +368,8 @@ impl GpuTexture {
     /// Creates a 1×1 white fallback texture
     ///
     /// Used when no valid texture is provided for a draw call
-    fn create_default(
-        device: &Device,
-        queue: &Queue,
-        layout: &BindGroupLayout,
-        samplers: &Samplers,
-    ) -> Self {
-        Self::from_bytes(
-            device,
-            queue,
-            layout,
-            samplers,
-            &[255u8, 255, 255, 255],
-            1,
-            1,
-        )
+    fn create_default(device: &Device, queue: &Queue, context: TextureContext<'_>) -> Self {
+        Self::from_bytes(device, queue, context, &[255u8, 255, 255, 255], 1, 1, 1)
     }
 
     /// Binds this texture at the given index in the render pass
@@ -279,6 +433,7 @@ struct Slot {
 pub(crate) struct Textures {
     layout: BindGroupLayout,
     samplers: Samplers,
+    mips: MipGenerator,
     default_texture: GpuTexture,
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -311,12 +466,22 @@ impl Textures {
         });
 
         let samplers = Samplers::new(device);
+        let mips = MipGenerator::new();
 
-        let default_texture = GpuTexture::create_default(device, queue, &layout, &samplers);
+        let default_texture = GpuTexture::create_default(
+            device,
+            queue,
+            TextureContext {
+                layout: &layout,
+                samplers: &samplers,
+                mips: &mips,
+            },
+        );
 
         Self {
             layout,
             samplers,
+            mips,
             default_texture,
             slots: Vec::new(),
             free: Vec::new(),
@@ -415,14 +580,90 @@ impl Textures {
         h: u32,
         data: &[u8],
     ) -> TextureId {
-        let texture =
-            GpuTexture::from_bytes(device, queue, &self.layout, &self.samplers, data, w, h);
+        self.insert_raw_with_mip_levels(device, queue, w, h, data, mip_level_count(w, h))
+    }
+
+    /// Inserts raw pixels without a mip chain, for atlases sampled at raster size
+    #[cfg(feature = "text")]
+    pub fn insert_raw_unmipmapped(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        w: u32,
+        h: u32,
+        data: &[u8],
+    ) -> TextureId {
+        self.insert_raw_with_mip_levels(device, queue, w, h, data, 1)
+    }
+
+    fn insert_raw_with_mip_levels(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        w: u32,
+        h: u32,
+        data: &[u8],
+        mip_levels: u32,
+    ) -> TextureId {
+        let texture = GpuTexture::from_bytes(
+            device,
+            queue,
+            TextureContext {
+                layout: &self.layout,
+                samplers: &self.samplers,
+                mips: &self.mips,
+            },
+            data,
+            w,
+            h,
+            mip_levels,
+        );
         self.alloc(texture)
     }
 
     /// Write a region of an existing texture, rows packed
-    pub fn write_region(&self, queue: &Queue, id: TextureId, region: TextureRegion, data: &[u8]) {
-        self.resolve(id).write_region(queue, region, data);
+    pub fn write_region(
+        &self,
+        device: &Device,
+        queue: &Queue,
+        id: TextureId,
+        region: TextureRegion,
+        data: &[u8],
+    ) {
+        let texture = &self.resolve(id).texture;
+        let Some(texture) = texture else {
+            return;
+        };
+        queue.write_texture(
+            TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: Origin3d {
+                    x: region.x,
+                    y: region.y,
+                    z: 0,
+                },
+                aspect: TextureAspect::All,
+            },
+            data,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * region.width),
+                rows_per_image: Some(region.height),
+            },
+            Extent3d {
+                width: region.width,
+                height: region.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.mips.generate(
+            device,
+            queue,
+            &self.layout,
+            self.samplers.get(TextureFilter::Linear),
+            texture,
+        );
     }
 
     /// Replaces an existing texture, leaving it alone when the bytes are not an image
@@ -441,8 +682,19 @@ impl Textures {
         h: u32,
         data: &[u8],
     ) {
-        let texture =
-            GpuTexture::from_bytes(device, queue, &self.layout, &self.samplers, data, w, h);
+        let texture = GpuTexture::from_bytes(
+            device,
+            queue,
+            TextureContext {
+                layout: &self.layout,
+                samplers: &self.samplers,
+                mips: &self.mips,
+            },
+            data,
+            w,
+            h,
+            mip_level_count(w, h),
+        );
         self.slots[id.index as usize].texture = Some(texture);
     }
 

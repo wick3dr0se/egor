@@ -728,7 +728,7 @@ impl Renderer {
         )
     }
 
-    /// Adds a new texture from image bytes, freed when the handle drops
+    /// Adds a new texture from image bytes with a mip chain, freed when the handle drops
     pub fn add_texture(&mut self, data: &[u8]) -> Texture {
         let id = self
             .textures
@@ -736,7 +736,7 @@ impl Renderer {
         self.textures.handle(id)
     }
 
-    /// Adds a texture from raw RGBA bytes, freed when the handle drops
+    /// Adds a texture from raw RGBA bytes with a mip chain, freed when the handle drops
     pub fn add_texture_raw(&mut self, w: u32, h: u32, data: &[u8]) -> Texture {
         let id = self
             .textures
@@ -744,19 +744,28 @@ impl Renderer {
         self.textures.handle(id)
     }
 
-    /// Write a region of an existing texture, rows packed
-    pub fn write_texture_region(&self, id: TextureId, region: TextureRegion, data: &[u8]) {
-        self.textures
-            .write_region(&self.gpu.queue, id, region, data);
+    /// Adds a single-level texture for engine atlases sampled at raster size
+    #[cfg(feature = "text")]
+    pub(crate) fn add_texture_raw_unmipmapped(&mut self, w: u32, h: u32, data: &[u8]) -> Texture {
+        let id =
+            self.textures
+                .insert_raw_unmipmapped(&self.gpu.device, &self.gpu.queue, w, h, data);
+        self.textures.handle(id)
     }
 
-    /// Replaces an existing texture with new image data
+    /// Write a region of an existing texture, rows packed, rebuilding its mip chain
+    pub fn write_texture_region(&self, id: TextureId, region: TextureRegion, data: &[u8]) {
+        self.textures
+            .write_region(&self.gpu.device, &self.gpu.queue, id, region, data);
+    }
+
+    /// Replaces an existing texture with new image data and a new mip chain
     pub fn update_texture(&mut self, id: TextureId, data: &[u8]) {
         self.textures
             .replace(&self.gpu.device, &self.gpu.queue, id, data);
     }
 
-    /// Replaces an existing texture with raw RGBA bytes
+    /// Replaces an existing texture with raw RGBA bytes and a new mip chain
     pub fn update_texture_raw(&mut self, id: TextureId, w: u32, h: u32, data: &[u8]) {
         self.textures
             .replace_raw(&self.gpu.device, &self.gpu.queue, id, w, h, data);

@@ -19,7 +19,7 @@
 - **Shapes and paths:** rectangles with rotation and pivots, polygons, polylines and filled or stroked curves
 - **Anti-aliasing:** optional 2x, 4x, 8x or 16x MSAA for shape edges via `App::msaa`, off by default
 - **Text:** glyphs rasterized from loaded fonts, with size, color, alignment and anchoring; batches, clips and layers like a shape
-- **Textures:** loaded from bytes or raw pixels, updated in place and filtered
+- **Textures:** loaded from bytes or raw pixels, updated in place and filtered with mipmaps
 - **Camera:** zoom, rotation and panning, with world/screen coordinates
 - **Draw control:** clips that nest, layers and per-draw world/screen space
 - **Custom shaders:** a WGSL pipeline per effect, with uniforms written each frame
