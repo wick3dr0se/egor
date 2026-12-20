@@ -5,7 +5,7 @@ use egor_render::{
 };
 use glam::Vec2;
 
-use crate::{camera::Camera, color::Color, graphics::to_clip_rect, math::Rect};
+use crate::{camera::Camera, color::Color, graphics::ViewTransform, math::Rect};
 
 /// Alignment of text relative to a rectangle or a point
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +172,10 @@ pub struct TextBuilder<'a, 't> {
     layer: i16,
     /// How the glyph atlas is sampled
     filter: TextureFilter,
-    /// Physical pixels per logical point, for rasterizing glyphs sharp
+    /// Physical pixels per view unit, for rasterizing glyphs sharp
     dpi: f32,
+    /// View-to-window mapping used to convert clips
+    view: ViewTransform,
     /// False when the builder only measured the text
     draw: bool,
 }
@@ -188,7 +190,7 @@ impl<'a, 't> TextBuilder<'a, 't> {
         text: &'t str,
         camera: Camera,
         clip: Option<Rect>,
-        dpi: f32,
+        view: ViewTransform,
     ) -> Self {
         Self {
             renderer,
@@ -200,7 +202,8 @@ impl<'a, 't> TextBuilder<'a, 't> {
             rect: None,
             size: 16.0,
             line_height: None,
-            dpi,
+            dpi: view.dpi(),
+            view,
             color: Color::BLACK,
             family: "Inter",
             weight: 400,
@@ -448,7 +451,7 @@ impl Drop for TextBuilder<'_, '_> {
         let key = BatchKey {
             texture: None,
             shader: None,
-            clip: self.clip.map(|rect| to_clip_rect(rect, dpi)),
+            clip: self.clip.map(|rect| self.view.clip(rect)),
             space: Space::Screen,
             layer: self.layer,
             filter: self.filter,

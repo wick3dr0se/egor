@@ -6,7 +6,7 @@ use egor_render::{
     batch::{BatchKey, BatchList, GeometryBatch},
     target::{OffscreenTarget, RenderTarget},
 };
-use glam::Vec2;
+use glam::{Mat4, Vec2, vec3};
 
 use crate::primitives::PathBuilder;
 #[cfg(feature = "text")]
@@ -17,6 +17,116 @@ use crate::{
     math::Rect,
     primitives::{PolygonBuilder, PolylineBuilder, RectangleBuilder},
 };
+
+/// How a fixed logical [`View`] fits the window
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewMode {
+    /// Fill the window, ignoring aspect ratio
+    Stretch,
+    /// Fit the whole view inside the window, adding bars where needed
+    #[default]
+    Letterbox,
+    /// Fill the window, cropping overflow
+    Crop,
+}
+
+/// A fixed logical view fitted into the window
+///
+/// Drawing coordinates and [`Graphics::screen_size`] use [`View::size`] while the
+/// view is active. Window input stays in window logical points; convert with
+/// [`Graphics::window_to_view`] and [`Graphics::view_to_window`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// Logical view size in points, clamped to at least 1 when created or installed
+    pub size: Vec2,
+    /// How the view fits the window
+    pub mode: ViewMode,
+    /// Offset added to view coordinates before fitting, in view units
+    pub origin: Vec2,
+}
+
+impl View {
+    /// A view of `width` x `height` logical points, letterboxed by default
+    pub fn new(width: f32, height: f32) -> Self {
+        Self {
+            size: Self::clamp_size(Vec2::new(width, height)),
+            mode: ViewMode::Letterbox,
+            origin: Vec2::ZERO,
+        }
+    }
+
+    /// Keep view dimensions positive and finite
+    pub(crate) fn clamp_size(size: Vec2) -> Vec2 {
+        fn positive(value: f32) -> f32 {
+            if value.is_finite() && value > 0.0 {
+                value.max(1.0)
+            } else {
+                1.0
+            }
+        }
+        Vec2::new(positive(size.x), positive(size.y))
+    }
+
+    /// Set how the view fits the window
+    pub fn mode(mut self, mode: ViewMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    /// Offset view coordinates before fitting
+    pub fn origin(mut self, origin: impl Into<Vec2>) -> Self {
+        self.origin = origin.into();
+        self
+    }
+}
+
+/// Physical view-to-window mapping shared by clipping and glyph rasterization
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ViewTransform {
+    /// Physical pixels per view unit
+    pub(crate) scale: Vec2,
+    /// Physical pixel offset
+    pub(crate) offset: Vec2,
+}
+
+impl ViewTransform {
+    /// Identity view transform at the given physical scale
+    #[cfg(test)]
+    pub(crate) fn uniform(scale: f32) -> Self {
+        Self {
+            scale: Vec2::splat(scale),
+            offset: Vec2::ZERO,
+        }
+    }
+
+    /// Physical pixels per view unit, used to rasterize glyphs sharp
+    #[cfg(feature = "text")]
+    pub(crate) fn dpi(self) -> f32 {
+        self.scale.x.max(self.scale.y)
+    }
+
+    /// Map a view-space rect to an integer scissor rect
+    pub(crate) fn clip(self, rect: Rect) -> ClipRect {
+        let x = (rect.position.x * self.scale.x + self.offset.x)
+            .max(0.0)
+            .floor();
+        let y = (rect.position.y * self.scale.y + self.offset.y)
+            .max(0.0)
+            .floor();
+        let right = ((rect.position.x + rect.size.x) * self.scale.x + self.offset.x)
+            .max(0.0)
+            .ceil();
+        let bottom = ((rect.position.y + rect.size.y) * self.scale.y + self.offset.y)
+            .max(0.0)
+            .ceil();
+        ClipRect::new(
+            x as u32,
+            y as u32,
+            (right - x).max(0.0) as u32,
+            (bottom - y).max(0.0) as u32,
+        )
+    }
+}
 
 /// Renders one frame with no window and returns it as RGBA8 pixels
 ///
@@ -49,30 +159,22 @@ pub fn render_image(
             width,
             height,
             1.0,
+            None,
         );
         #[cfg(not(feature = "text"))]
-        let mut gfx = Graphics::new(&mut renderer, &mut batches, format, width, height, 1.0);
+        let mut gfx = Graphics::new(
+            &mut renderer,
+            &mut batches,
+            format,
+            width,
+            height,
+            1.0,
+            None,
+        );
         gfx.render_offscreen(&mut target, &mut draw);
     }
 
     renderer.read_target(&target)
-}
-
-/// Converts a screen-space [`Rect`] into an integer [`ClipRect`]
-///
-/// The origin is floored & the far edge is ceiled so antialiased edges aren't
-/// clipped by rounding. A zero-area result means fully clipped.
-pub(crate) fn to_clip_rect(rect: Rect, scale: f32) -> ClipRect {
-    let x = (rect.position.x * scale).max(0.0).floor();
-    let y = (rect.position.y * scale).max(0.0).floor();
-    let right = ((rect.position.x + rect.size.x) * scale).max(0.0).ceil();
-    let bottom = ((rect.position.y + rect.size.y) * scale).max(0.0).ceil();
-    ClipRect::new(
-        x as u32,
-        y as u32,
-        (right - x).max(0.0) as u32,
-        (bottom - y).max(0.0) as u32,
-    )
 }
 
 /// The overlapping area of two screen-space rects, empty when they do not overlap
@@ -91,13 +193,15 @@ pub struct Graphics<'a> {
     text_system: &'a mut TextSystem,
     target_format: TextureFormat,
     scale: f32,
+    view: Option<View>,
     current_shader: Option<ShaderId>,
     clip: Option<Rect>,
     pub(crate) clear_color: [f64; 4],
 }
 
 impl<'a> Graphics<'a> {
-    /// Create `Graphics` with [`Renderer`], [`TextSystem`] & `TextureFormat`
+    /// Create `Graphics` with [`Renderer`], [`TextSystem`] & [`TextureFormat`]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         renderer: &'a mut Renderer,
         batches: &'a mut BatchList,
@@ -106,10 +210,18 @@ impl<'a> Graphics<'a> {
         w: u32,
         h: u32,
         scale: f32,
+        view: Option<View>,
     ) -> Self {
         renderer.set_target_size(w, h);
+        let window = Vec2::new(w as f32 / scale, h as f32 / scale);
+        let view = view.map(|view| View {
+            size: View::clamp_size(view.size),
+            ..view
+        });
+        let view_size = view.map_or(window, |view| view.size);
         let mut camera = Camera::default();
-        camera.set_view_size((w as f32 / scale, h as f32 / scale).into());
+        camera.set_view_size(view_size);
+        let clip = view.map(|view| Rect::new(Vec2::ZERO, view.size));
         Self {
             renderer,
             batches,
@@ -118,10 +230,59 @@ impl<'a> Graphics<'a> {
             text_system,
             target_format: format,
             scale,
+            view,
             current_shader: None,
-            clip: None,
+            clip,
             clear_color: [0.0, 0.0, 0.0, 1.0],
         }
+    }
+
+    /// Window size in logical points before view fitting
+    fn window_logical_size(&self) -> Vec2 {
+        let (w, h) = self.renderer.target_size();
+        Vec2::new(w as f32 / self.scale, h as f32 / self.scale)
+    }
+
+    /// Logical window points per view unit and logical window offset
+    fn view_mapping(&self) -> (Vec2, Vec2) {
+        let window = self.window_logical_size();
+        let Some(view) = self.view else {
+            return (Vec2::ONE, Vec2::ZERO);
+        };
+        let size = view.size;
+        let (scale, offset) = match view.mode {
+            ViewMode::Stretch => (Vec2::new(window.x / size.x, window.y / size.y), Vec2::ZERO),
+            ViewMode::Letterbox => {
+                let scale = (window.x / size.x).min(window.y / size.y);
+                (Vec2::splat(scale), (window - size * scale) * 0.5)
+            }
+            ViewMode::Crop => {
+                let scale = (window.x / size.x).max(window.y / size.y);
+                (Vec2::splat(scale), (window - size * scale) * 0.5)
+            }
+        };
+        (scale, offset + view.origin * scale)
+    }
+
+    /// Physical view-to-window mapping
+    fn view_transform(&self) -> ViewTransform {
+        let (scale, offset) = self.view_mapping();
+        ViewTransform {
+            scale: scale * self.scale,
+            offset: offset * self.scale,
+        }
+    }
+
+    /// Convert a window logical point into view coordinates
+    pub fn window_to_view(&self, point: impl Into<Vec2>) -> Vec2 {
+        let (scale, offset) = self.view_mapping();
+        (point.into() - offset) / scale
+    }
+
+    /// Convert a view point into window logical coordinates
+    pub fn view_to_window(&self, point: impl Into<Vec2>) -> Vec2 {
+        let (scale, offset) = self.view_mapping();
+        point.into() * scale + offset
     }
 
     /// Restricts drawing inside `render_fn` to `rect` (screen space)
@@ -139,7 +300,7 @@ impl<'a> Graphics<'a> {
 
     /// Current clip as an integer [`ClipRect`], if a clip is active
     fn current_clip(&self) -> Option<ClipRect> {
-        self.clip.map(|rect| to_clip_rect(rect, self.scale))
+        self.clip.map(|rect| self.view_transform().clip(rect))
     }
 
     /// The key a shape starts from; its builder overrides texture, space or layer
@@ -210,10 +371,11 @@ impl<'a> Graphics<'a> {
                 w,
                 h,
                 1.0,
+                None,
             );
             #[cfg(not(feature = "text"))]
             let mut offscreen_gfx =
-                Graphics::new(self.renderer, &mut offscreen_batch, format, w, h, 1.0);
+                Graphics::new(self.renderer, &mut offscreen_batch, format, w, h, 1.0, None);
 
             render_fn(&mut offscreen_gfx);
             offscreen_gfx.upload_camera();
@@ -243,23 +405,31 @@ impl<'a> Graphics<'a> {
     /// Call after user drawing is complete and before the render pass
     pub(crate) fn upload_camera(&mut self) {
         let size = self.screen_size();
-        self.renderer
-            .upload_camera_matrix(self.camera.view_proj(size).to_cols_array_2d());
+        let window = self.window_logical_size();
+        let (scale, offset) = self.view_mapping();
+        let sx = scale.x * size.x / window.x;
+        let sy = scale.y * size.y / window.y;
+        let tx = (scale.x * size.x + 2.0 * offset.x) / window.x - 1.0;
+        let ty = 1.0 - (scale.y * size.y + 2.0 * offset.y) / window.y;
+        let ndc = Mat4::from_translation(vec3(tx, ty, 0.0)) * Mat4::from_scale(vec3(sx, sy, 1.0));
+        let world = ndc * self.camera.view_proj(size);
+        let screen = ndc * Camera::default().view_proj(size);
+        self.renderer.upload_camera_matrix(world.to_cols_array_2d());
         // Screen-space batches ignore the camera & map pixels directly:
         // a default camera at the same size is exactly the orthographic
         // identity projection we want for UI.
         self.renderer
-            .upload_screen_matrix(Camera::default().view_proj(size).to_cols_array_2d());
+            .upload_screen_matrix(screen.to_cols_array_2d());
     }
 
     /// Clear the screen to a color
     pub fn clear(&mut self, color: Color) {
         self.clear_color = color.into();
     }
-    /// Current surface size in logical points
+    /// Current view size in logical points, or the window's logical size without a view
     pub fn screen_size(&self) -> Vec2 {
-        let (w, h) = self.renderer.target_size();
-        (w as f32 / self.scale, h as f32 / self.scale).into()
+        self.view
+            .map_or_else(|| self.window_logical_size(), |view| view.size)
     }
     /// Physical pixels per logical point, from the window
     pub fn scale_factor(&self) -> f32 {
@@ -303,13 +473,14 @@ impl<'a> Graphics<'a> {
     pub fn text<'t>(&mut self, text: &'t str) -> TextBuilder<'_, 't> {
         // the atlas is allocated when text first asks for it
         self.text_system.ensure_atlas(self.renderer);
+        let view = self.view_transform();
         TextBuilder::new(
             self.text_system,
             self.batches,
             text,
             self.camera,
             self.clip,
-            self.scale,
+            view,
         )
     }
 
@@ -447,8 +618,8 @@ mod tests {
     #[test]
     fn clips_follow_the_scale() {
         let logical = Rect::new(Vec2::new(10.0, 20.0), Vec2::new(30.0, 40.0));
-        let at_one = to_clip_rect(logical, 1.0);
-        let at_two = to_clip_rect(logical, 2.0);
+        let at_one = ViewTransform::uniform(1.0).clip(logical);
+        let at_two = ViewTransform::uniform(2.0).clip(logical);
         assert_eq!(
             (at_one.x, at_one.y, at_one.width, at_one.height),
             (10, 20, 30, 40)

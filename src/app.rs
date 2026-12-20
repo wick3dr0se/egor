@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::graphics::Graphics;
+use crate::graphics::{Graphics, View};
 use egor_render::batch::BatchList;
 #[cfg(feature = "text")]
 use egor_render::text::TextSystem;
@@ -105,6 +105,7 @@ pub struct App {
     vsync: bool,
     memory_hints: MemoryHints,
     msaa: Msaa,
+    view: Option<View>,
     exit_requested: bool,
     #[cfg(feature = "text")]
     text_system: Option<TextSystem>,
@@ -137,6 +138,7 @@ impl App {
             vsync,
             memory_hints: MemoryHints::Performance,
             msaa: Msaa::Off,
+            view: None,
             exit_requested: false,
             #[cfg(feature = "text")]
             text_system: None,
@@ -163,6 +165,15 @@ impl App {
     /// one sample per pixel unless this asks for a multisample [`Msaa`] setting.
     pub fn msaa(mut self, msaa: Msaa) -> Self {
         self.msaa = msaa;
+        self
+    }
+
+    /// Fit a fixed logical [`View`] into the window
+    ///
+    /// The default is the window's logical size; [`View`] adds stretch, letterbox
+    /// and crop modes for a fixed logical resolution.
+    pub fn view(mut self, view: View) -> Self {
+        self.view = Some(view);
         self
     }
 
@@ -309,9 +320,10 @@ impl AppHandler<Renderer> for App {
                 w,
                 h,
                 scale,
+                self.view,
             ),
             #[cfg(not(feature = "text"))]
-            gfx: Graphics::new(renderer, &mut self.batches, format, w, h, scale),
+            gfx: Graphics::new(renderer, &mut self.batches, format, w, h, scale, self.view),
             input,
             timer,
             #[cfg(feature = "ui")]

@@ -21,6 +21,7 @@
 - **Text:** glyphs rasterized from loaded fonts, with size, color, alignment and anchoring; batches, clips and layers like a shape
 - **Textures:** PNG by default, JPEG/WebP/GIF opt-in, raw pixels, region updates and mipmap filtering
 - **Camera:** zoom, rotation and panning, with world/screen coordinates
+- **View scaling:** fixed logical resolution with stretch, letterbox or crop
 - **Draw control:** clips that nest, layers and per-draw world/screen space
 - **Custom shaders:** a WGSL pipeline per effect, with uniforms written each frame
 - **Offscreen targets:** draw into a target then sample it as a texture

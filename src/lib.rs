@@ -94,7 +94,7 @@ pub mod render {
     pub use crate::{
         camera::Camera,
         color::Color,
-        graphics::{Graphics, render_image},
+        graphics::{Graphics, View, ViewMode, render_image},
         primitives::{
             BorderRadii, PathBuilder, Pivot, PolygonBuilder, PolylineBuilder, RectangleBuilder,
         },
