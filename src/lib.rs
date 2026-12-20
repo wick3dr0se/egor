@@ -45,10 +45,11 @@
 //! `log` | Enable logging via `egor_app/log` | opt-in
 //! `hot_reload` | Live code patching through subsecond and `dx serve` | opt-in
 //! `ui`         | Enable egui integration via `ui` | opt-in
-//! `webgl`      | WebGL backend for `egor_render` | opt-in
-//! `angle`      | ANGLE backend for `egor_render` | opt-in
-//! `gles`       | OpenGL ES backend for `egor_render` | opt-in
-//! `vulkan`     | Vulkan backend for `egor_render` | Linux default/opt-in
+//! `webgl`      | WebGL backend for `egor_render` (WASM) | opt-in
+//! `angle`      | ANGLE GLES backend for `egor_render` (macOS, needs ANGLE) | opt-in
+//! `gles`       | OpenGL ES backend for `egor_render` (Windows, Linux, Android) | opt-in
+//! `vulkan`     | Vulkan backend for `egor_render` (Windows, Linux, Android; Linux and Android default) | opt-in
+//! `vulkan-portability` | Vulkan backend for `egor_render` on macOS and iOS via MoltenVK | opt-in
 //!
 //! Notes:
 //! - Windows builds use DX12 by default, Linux builds use Vulkan by default, etc

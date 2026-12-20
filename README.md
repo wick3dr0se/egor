@@ -33,14 +33,16 @@
 
 ## Platform Support
 
-| Target     | Backend(s)               | Status     |
-| ---------- | ------------------------ | ---------- |
-| Windows    | DX12, Vulkan, OpenGL     | ✅ Stable  |
-| MacOS      | Metal, Vulkan (MoltenVK) | ✅ Stable  |
-| Linux      | Vulkan, OpenGL           | ✅ Stable  |
-| Web (WASM) | WebGPU, WebGL2           | ✅ Stable  |
-| Android    | Vulkan, OpenGL           | ✅ Working |
-| iOS        | Metal                    | ✅ Working |
+| Target     | Default  | Opt-in backends                                   | Status     |
+| ---------- | -------- | ------------------------------------------------- | ---------- |
+| Windows    | DX12     | `vulkan` (Vulkan), `gles` (OpenGL)                | ✅ Stable  |
+| macOS      | Metal    | `vulkan-portability` (MoltenVK), `angle` (OpenGL) | ✅ Stable  |
+| Linux      | Vulkan   | `gles` (OpenGL)                                   | ✅ Stable  |
+| Web (WASM) | WebGPU   | `webgl` (WebGL2)                                  | ✅ Stable  |
+| Android    | Vulkan   | `gles` (OpenGL)                                   | ✅ Working |
+| iOS        | Metal    | `vulkan-portability` (MoltenVK)                   | ✅ Working |
+
+MoltenVK and ANGLE need their libraries installed; OpenGL/GLES and WebGL2 are wgpu's downlevel backends.
 
 ## Getting Started
 

@@ -23,6 +23,7 @@ webgl = ["egor_render/webgl"]
 angle = ["egor_render/angle"]
 gles = ["egor_render/gles"]
 vulkan = ["egor_render/vulkan"]
+vulkan-portability = ["egor_render/vulkan-portability"]
 
 hot_reload = ["dep:dioxus-devtools"]
 ui = ["dep:egui", "dep:egui-wgpu", "dep:egui-winit"]

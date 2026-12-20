@@ -14,6 +14,7 @@ webgl = ["wgpu/webgl"]
 angle = ["wgpu/angle"]
 gles = ["wgpu/gles"]
 vulkan = ["wgpu/vulkan"]
+vulkan-portability = ["wgpu/vulkan-portability"]
 log = ["dep:log"]
 text = ["dep:cosmic-text"]
 
