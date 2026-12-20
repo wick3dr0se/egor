@@ -240,7 +240,7 @@ impl OffscreenTarget {
         let sample_view = sample_texture.create_view(&Default::default());
         let (msaa_texture, msaa_view) =
             create_msaa(device, "Offscreen MSAA", width, height, format, samples);
-        let texture_id = textures.insert_offscreen(device, &sample_view);
+        let texture_id = textures.insert_offscreen(device, &sample_view, width, height);
 
         Self {
             render_texture,

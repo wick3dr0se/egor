@@ -166,13 +166,12 @@ pub(crate) struct Gpu {
     pub queue: Queue,
 }
 
-/// Axis-aligned clip rectangle in framebuffer pixels, with a top-left origin.
-///
-/// Used to restrict a draw call to a sub-region of the target. Coordinates match
-/// Egor's screen space (y grows downward from the top-left corner), so a value
-/// derived from a screen-space [`crate::Renderer`] draw maps directly.
 /// Pixels to write into an existing texture
-#[derive(Clone, Copy)]
+///
+/// Coordinates are in texels with a top-left origin, and `data` rows are tightly packed RGBA8:
+/// the region must fit inside the texture and hold `width * height * 4` bytes, with
+/// `width * 4` bytes per row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextureRegion {
     pub x: u32,
     pub y: u32,
@@ -754,6 +753,10 @@ impl Renderer {
     }
 
     /// Write a region of an existing texture, rows packed, rebuilding its mip chain
+    ///
+    /// `region` must fit inside the texture and `data` must hold at least
+    /// `region.width * region.height * 4` bytes, with `region.width * 4` bytes per row.
+    /// Panics if the region is out of bounds or the data is too short.
     pub fn write_texture_region(&self, id: TextureId, region: TextureRegion, data: &[u8]) {
         self.textures
             .write_region(&self.gpu.device, &self.gpu.queue, id, region, data);

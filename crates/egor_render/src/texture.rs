@@ -237,6 +237,8 @@ pub(crate) struct GpuTexture {
     /// Absent for textures wrapped from an offscreen target's view
     texture: Option<wgpu::Texture>,
     bind_groups: [BindGroup; 2],
+    width: u32,
+    height: u32,
 }
 
 impl GpuTexture {
@@ -345,6 +347,8 @@ impl GpuTexture {
         Self {
             texture: Some(texture),
             bind_groups,
+            width,
+            height,
         }
     }
 
@@ -358,10 +362,14 @@ impl GpuTexture {
         device: &Device,
         layout: &BindGroupLayout,
         samplers: &Samplers,
+        width: u32,
+        height: u32,
     ) -> Self {
         Self {
             texture: None,
             bind_groups: Self::create_bind_groups(device, layout, view, samplers),
+            width,
+            height,
         }
     }
 
@@ -622,6 +630,10 @@ impl Textures {
     }
 
     /// Write a region of an existing texture, rows packed
+    ///
+    /// `region` must fit inside the texture and `data` must hold at least
+    /// `region.width * region.height * 4` bytes, with `region.width * 4` bytes per row.
+    /// Zero-width or zero-height regions are ignored; out-of-bounds or short writes panic.
     pub fn write_region(
         &self,
         device: &Device,
@@ -630,10 +642,35 @@ impl Textures {
         region: TextureRegion,
         data: &[u8],
     ) {
-        let texture = &self.resolve(id).texture;
-        let Some(texture) = texture else {
+        let gpu = self.resolve(id);
+        let Some(texture) = &gpu.texture else {
             return;
         };
+        if region.width == 0 || region.height == 0 {
+            return;
+        }
+        assert!(
+            region
+                .x
+                .checked_add(region.width)
+                .is_some_and(|right| right <= gpu.width),
+            "texture region exceeds texture width"
+        );
+        assert!(
+            region
+                .y
+                .checked_add(region.height)
+                .is_some_and(|bottom| bottom <= gpu.height),
+            "texture region exceeds texture height"
+        );
+        let required = (region.width as usize)
+            .checked_mul(region.height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .expect("texture region size overflow");
+        assert!(
+            data.len() >= required,
+            "texture region data is shorter than width * height * 4"
+        );
         queue.write_texture(
             TexelCopyTextureInfo {
                 texture,
@@ -698,8 +735,15 @@ impl Textures {
         self.slots[id.index as usize].texture = Some(texture);
     }
 
-    pub fn insert_offscreen(&mut self, device: &Device, view: &TextureView) -> TextureId {
-        let texture = GpuTexture::from_view(view, device, &self.layout, &self.samplers);
+    pub fn insert_offscreen(
+        &mut self,
+        device: &Device,
+        view: &TextureView,
+        width: u32,
+        height: u32,
+    ) -> TextureId {
+        let texture =
+            GpuTexture::from_view(view, device, &self.layout, &self.samplers, width, height);
         self.alloc(texture)
     }
 }

@@ -96,8 +96,8 @@ pub mod render {
         },
     };
     pub use egor_render::{
-        ClipRect, MemoryHints, Msaa, Shader, ShaderId, Space, Texture, TextureFilter, Uniform,
-        target::OffscreenTarget,
+        ClipRect, MemoryHints, Msaa, Shader, ShaderId, Space, Texture, TextureFilter,
+        TextureRegion, Uniform, target::OffscreenTarget,
     };
 }
 
