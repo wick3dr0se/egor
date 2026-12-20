@@ -40,3 +40,7 @@ cargo run -p egor_render --example triangle
 ```
 
 `Renderer::new`, `Renderer::headless` and `Renderer::try_headless` take any `Msaa` count (`Off`, `X2`, `X4`, `X8`, `X16`); backbuffer and offscreen targets inherit the sample count. `begin_render_pass` takes the resolve view (`frame.resolve.as_ref()`), `RenderTarget::acquire` returns the view, optional resolve view and presentable, `Frame::resolved_view()` is the post-resolve view, and `OffscreenTarget::resolve_view()` returns the single-sampled view a multisampled offscreen pass resolves into. `Msaa` resolves geometry edges into the existing single-sample target: a 4x color target adds 5.76 MB at 800x600 (24.88 MB at 1920x1080), and on a Radeon Pro WX 2100 a headless textured-quad scene went from 0.56 to 0.65 ms at 10,000 quads, 1.88 to 2.44 ms at 50,000 and 4.43 to 6.10 ms at 130,000. 2x, 8x and 16x use adapter-specific format features where available; if the format cannot resolve the requested count, the renderer falls back to the highest supported lower count and `Renderer::samples()` reports the active count.
+
+## Image formats
+
+PNG decoding is enabled by default through the `png` feature. JPEG, GIF and WebP are opt-in features (`jpeg`, `gif`, `webp`) on this crate and on `egor`; without the matching feature, `Renderer::add_texture` cannot decode that format and falls back to the blank 1x1 texture.

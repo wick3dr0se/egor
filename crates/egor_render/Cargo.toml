@@ -9,7 +9,11 @@ repository = "https://github.com/wick3dr0se/egor"
 keywords = ["egor", "wgpu"]
 
 [features]
-default = []
+default = ["png"]
+png = ["image/png"]
+jpeg = ["image/jpeg"]
+gif = ["image/gif"]
+webp = ["image/webp"]
 webgl = ["wgpu/webgl"]
 angle = ["wgpu/angle"]
 gles = ["wgpu/gles"]
@@ -23,7 +27,7 @@ bytemuck = "1.23.0"
 cosmic-text = { version = "0.14.0", optional = true }
 log = { version = "0.4.27", optional = true }
 pollster = "1.0.3"
-image = { version = "0.25.6", default-features = false, features = ["png"] }
+image = { version = "0.25.6", default-features = false }
 
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]

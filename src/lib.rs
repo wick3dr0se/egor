@@ -42,6 +42,10 @@
 //! Feature | Description | Default
 //! ---|---|---
 //! `text` | Render text through cosmic-text | default
+//! `png` | Decode PNG images in `load_texture` | default
+//! `jpeg` | Decode JPEG images in `load_texture` | opt-in
+//! `gif` | Decode GIF images in `load_texture` | opt-in
+//! `webp` | Decode WebP images in `load_texture` | opt-in
 //! `log` | Enable logging via `egor_app/log` | opt-in
 //! `hot_reload` | Live code patching through subsecond and `dx serve` | opt-in
 //! `ui`         | Enable egui integration via `ui` | opt-in

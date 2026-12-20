@@ -15,9 +15,13 @@ members = ["xtask", "crates/*", "demos/*"]
 resolver = "2"
 
 [features]
-default = ["text"]
+default = ["text", "png"]
 log = ["egor_app/log", "egor_render/log"]
 text = ["egor_render/text"]
+png = ["egor_render/png"]
+jpeg = ["egor_render/jpeg"]
+gif = ["egor_render/gif"]
+webp = ["egor_render/webp"]
 
 webgl = ["egor_render/webgl"]
 angle = ["egor_render/angle"]
@@ -30,7 +34,7 @@ ui = ["dep:egui", "dep:egui-wgpu", "dep:egui-winit"]
 
 [dependencies]
 egor_app = { version = "0.15.0", path = "crates/egor_app" }
-egor_render = { version = "0.15.0", path = "crates/egor_render" }
+egor_render = { version = "0.15.0", path = "crates/egor_render", default-features = false }
 
 color = "0.3.1"
 glam = "0.30.4"
