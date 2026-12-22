@@ -96,7 +96,8 @@ pub mod render {
         color::Color,
         graphics::{Graphics, View, ViewMode, render_image},
         primitives::{
-            BorderRadii, PathBuilder, Pivot, PolygonBuilder, PolylineBuilder, RectangleBuilder,
+            BorderRadii, FillRule, LineCap, LineJoin, PathBuilder, Pivot, PolygonBuilder,
+            PolylineBuilder, RectangleBuilder, Winding,
         },
     };
     pub use egor_render::{

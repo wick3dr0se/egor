@@ -8,10 +8,13 @@ use egor_render::{
 use glam::{Mat2, Vec2, vec2};
 use lyon::{
     geom::euclid::Point2D,
-    math::{Box2D, Point, point},
-    path::{Builder, Path, Winding},
+    math::{Angle, Box2D, Point, point, vector},
+    path::{
+        Builder, FillRule as LyonFillRule, LineCap as LyonLineCap, LineJoin as LyonLineJoin, Path,
+        Winding as LyonWinding,
+    },
     tessellation::{
-        FillTessellator, FillVertex, StrokeOptions, StrokeTessellator, StrokeVertex,
+        FillOptions, FillTessellator, FillVertex, StrokeOptions, StrokeTessellator, StrokeVertex,
         geometry_builder::{BuffersBuilder, VertexBuffers},
     },
 };
@@ -23,6 +26,91 @@ pub struct BorderRadii {
     pub top_right: f32,
     pub bottom_left: f32,
     pub bottom_right: f32,
+}
+
+/// How a filled path decides what is inside
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FillRule {
+    /// Alternate inside and outside on every crossing
+    #[default]
+    EvenOdd,
+    /// Inside when the winding number is not zero
+    NonZero,
+}
+
+/// How a stroked path joins two segments
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineJoin {
+    /// Extend the edges until they meet, up to the miter limit
+    #[default]
+    Miter,
+    /// Like miter, clipping the tip at the miter limit
+    MiterClip,
+    /// Round the corner
+    Round,
+    /// Cut the corner flat
+    Bevel,
+}
+
+/// How a stroked path ends
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineCap {
+    /// Stop at the endpoint
+    #[default]
+    Butt,
+    /// Extend by half the stroke width
+    Square,
+    /// Extend by a half circle
+    Round,
+}
+
+/// Direction closed path primitives are wound
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Winding {
+    /// Positive winding
+    #[default]
+    Positive,
+    /// Negative winding, for cutting holes under [`FillRule::NonZero`]
+    Negative,
+}
+
+impl From<Winding> for LyonWinding {
+    fn from(value: Winding) -> Self {
+        match value {
+            Winding::Positive => LyonWinding::Positive,
+            Winding::Negative => LyonWinding::Negative,
+        }
+    }
+}
+
+impl From<FillRule> for LyonFillRule {
+    fn from(value: FillRule) -> Self {
+        match value {
+            FillRule::EvenOdd => LyonFillRule::EvenOdd,
+            FillRule::NonZero => LyonFillRule::NonZero,
+        }
+    }
+}
+
+impl From<LineJoin> for LyonLineJoin {
+    fn from(value: LineJoin) -> Self {
+        match value {
+            LineJoin::Miter => LyonLineJoin::Miter,
+            LineJoin::MiterClip => LyonLineJoin::MiterClip,
+            LineJoin::Round => LyonLineJoin::Round,
+            LineJoin::Bevel => LyonLineJoin::Bevel,
+        }
+    }
+}
+
+impl From<LineCap> for LyonLineCap {
+    fn from(value: LineCap) -> Self {
+        match value {
+            LineCap::Butt => LyonLineCap::Butt,
+            LineCap::Square => LyonLineCap::Square,
+            LineCap::Round => LyonLineCap::Round,
+        }
+    }
 }
 
 const MIN_THICKNESS: f32 = 0.001;
@@ -264,7 +352,8 @@ impl Drop for PolygonBuilder<'_> {
 
 /// Builder for stroked paths (polylines)
 ///
-/// Expands each line segment into quad (triangle) geometry on `Drop`
+/// The points are stroked as one path on `Drop`, so corners and ends use the
+/// configured join and cap styles.
 pub struct PolylineBuilder<'a> {
     batch: &'a mut BatchList,
     key: BatchKey,
@@ -274,6 +363,11 @@ pub struct PolylineBuilder<'a> {
     thickness: f32,
     color: Color,
     closed: bool,
+    line_join: LineJoin,
+    start_cap: LineCap,
+    end_cap: LineCap,
+    miter_limit: f32,
+    tolerance: f32,
 }
 
 impl<'a> PolylineBuilder<'a> {
@@ -305,6 +399,11 @@ impl<'a> PolylineBuilder<'a> {
             thickness: 1.0,
             color: Color::WHITE,
             closed: false,
+            line_join: LineJoin::Miter,
+            start_cap: LineCap::Butt,
+            end_cap: LineCap::Butt,
+            miter_limit: 4.0,
+            tolerance: 0.1,
         }
     }
     /// Sets the world-space position of the polyline
@@ -339,56 +438,93 @@ impl<'a> PolylineBuilder<'a> {
         self.closed = closed;
         self
     }
+    /// Sets how corners join
+    pub fn line_join(mut self, join: LineJoin) -> Self {
+        self.line_join = join;
+        self
+    }
+    /// Sets both stroke caps
+    pub fn line_cap(mut self, cap: LineCap) -> Self {
+        self.start_cap = cap;
+        self.end_cap = cap;
+        self
+    }
+    /// Sets the start cap
+    pub fn start_cap(mut self, cap: LineCap) -> Self {
+        self.start_cap = cap;
+        self
+    }
+    /// Sets the end cap
+    pub fn end_cap(mut self, cap: LineCap) -> Self {
+        self.end_cap = cap;
+        self
+    }
+    /// Sets the miter limit, clamped to at least 1
+    pub fn miter_limit(mut self, limit: f32) -> Self {
+        self.miter_limit = if limit.is_finite() {
+            limit.max(1.0)
+        } else {
+            4.0
+        };
+        self
+    }
+    /// Sets the curve flattening tolerance in world units
+    pub fn tolerance(mut self, tolerance: f32) -> Self {
+        self.tolerance = if tolerance.is_finite() && tolerance > 0.0 {
+            tolerance
+        } else {
+            0.1
+        };
+        self
+    }
 }
 
 impl Drop for PolylineBuilder<'_> {
     fn drop(&mut self) {
-        let n = self.points.len();
-        if n < 2 {
+        if self.points.len() < 2 {
+            return;
+        }
+
+        let mut builder = Path::builder();
+        builder.begin(point(self.points[0].x, self.points[0].y));
+        for p in &self.points[1..] {
+            builder.line_to(point(p.x, p.y));
+        }
+        builder.end(self.closed);
+        let path = builder.build();
+
+        let options = StrokeOptions::default()
+            .with_line_width(self.thickness)
+            .with_tolerance(self.tolerance)
+            .with_line_join(self.line_join.into())
+            .with_start_cap(self.start_cap.into())
+            .with_end_cap(self.end_cap.into())
+            .with_miter_limit(self.miter_limit);
+        let color = self.color.components();
+        let mut geometry: VertexBuffers<Vertex, u16> = VertexBuffers::new();
+        if let Err(error) = StrokeTessellator::new().tessellate_path(
+            &path,
+            &options,
+            &mut BuffersBuilder::new(&mut geometry, |vertex: StrokeVertex| {
+                let [x, y] = vertex.position().to_array();
+                Vertex::new([x, y], color, [0.0, 0.0])
+            }),
+        ) {
+            eprintln!("polyline tessellation failed: {error:?}");
             return;
         }
 
         let rot = Mat2::from_angle(self.rotation);
-        let color = self.color.components();
-        let segments = if self.closed { n } else { n - 1 };
-        let vert_count = segments * 4;
-        let idx_count = segments * 6;
-
-        if let Some((verts, indices, mut base)) =
-            self.batch.allocate(vert_count, idx_count, self.key)
-        {
-            let mut vi = 0;
-            let mut ii = 0;
-
-            for s in 0..segments {
-                let a = self.points[s];
-                let b = self.points[(s + 1) % n]; // wraps if closed
-
-                let dir = (b - a).normalize();
-                let nrm = vec2(-dir.y, dir.x) * (self.thickness * 0.5);
-
-                let p = [
-                    rot * (a + nrm) + self.position,
-                    rot * (a - nrm) + self.position,
-                    rot * (b - nrm) + self.position,
-                    rot * (b + nrm) + self.position,
-                ];
-
-                for &pos in &p {
-                    verts[vi] = Vertex::new(pos.into(), color, [0.0, 0.0]);
-                    vi += 1;
-                }
-
-                indices[ii..ii + 6].copy_from_slice(&[
-                    base,
-                    base + 1,
-                    base + 2,
-                    base + 2,
-                    base + 3,
-                    base,
-                ]);
-                ii += 6;
-                base += 4;
+        let vert_count = geometry.vertices.len();
+        let idx_count = geometry.indices.len();
+        if let Some((verts, indices, base)) = self.batch.allocate(vert_count, idx_count, self.key) {
+            for (vi, mut vo) in geometry.vertices.into_iter().enumerate() {
+                let p: Vec2 = vo.position.into();
+                vo.position = (rot * p + self.position).to_array();
+                verts[vi] = vo;
+            }
+            for (i, idx) in indices.iter_mut().enumerate().take(idx_count) {
+                *idx = base + geometry.indices[i];
             }
         }
     }
@@ -415,6 +551,14 @@ pub struct PathBuilder<'a> {
     thickness: f32,
     stroke_color: Option<Color>,
     fill_color: Option<Color>,
+    fill_rule: FillRule,
+    tolerance: f32,
+    handle_intersections: bool,
+    line_join: LineJoin,
+    start_cap: LineCap,
+    end_cap: LineCap,
+    miter_limit: f32,
+    winding: Winding,
     path_open: bool,
     builder: Builder,
 }
@@ -448,6 +592,14 @@ impl<'a> PathBuilder<'a> {
             thickness: 1.0,
             stroke_color: None,
             fill_color: None,
+            fill_rule: FillRule::EvenOdd,
+            tolerance: 0.1,
+            handle_intersections: true,
+            line_join: LineJoin::Miter,
+            start_cap: LineCap::Butt,
+            end_cap: LineCap::Butt,
+            miter_limit: 4.0,
+            winding: Winding::Positive,
             path_open: false,
             builder: Path::builder(),
         }
@@ -464,6 +616,8 @@ impl<'a> PathBuilder<'a> {
         self
     }
     /// Sets the scale of the path
+    ///
+    /// Applied to tessellated geometry, so stroke width and round corners scale with it.
     pub fn scale(mut self, scale: Vec2) -> Self {
         self.scale = scale;
         self
@@ -481,6 +635,62 @@ impl<'a> PathBuilder<'a> {
     /// Sets the fill color for the path
     pub fn fill_color(mut self, color: Color) -> Self {
         self.fill_color = Some(color);
+        self
+    }
+    /// Sets how overlapping fill regions combine
+    pub fn fill_rule(mut self, rule: FillRule) -> Self {
+        self.fill_rule = rule;
+        self
+    }
+    /// Sets the flattening tolerance in world units, for fill and stroke
+    ///
+    /// The path's scale is compensated so the world-space error stays near this value.
+    pub fn tolerance(mut self, tolerance: f32) -> Self {
+        self.tolerance = if tolerance.is_finite() && tolerance > 0.0 {
+            tolerance
+        } else {
+            0.1
+        };
+        self
+    }
+    /// Whether fills resolve self-intersections; false is faster but needs simple paths
+    pub fn handle_intersections(mut self, handle: bool) -> Self {
+        self.handle_intersections = handle;
+        self
+    }
+    /// Sets how stroke corners join
+    pub fn line_join(mut self, join: LineJoin) -> Self {
+        self.line_join = join;
+        self
+    }
+    /// Sets both stroke caps
+    pub fn line_cap(mut self, cap: LineCap) -> Self {
+        self.start_cap = cap;
+        self.end_cap = cap;
+        self
+    }
+    /// Sets the start cap
+    pub fn start_cap(mut self, cap: LineCap) -> Self {
+        self.start_cap = cap;
+        self
+    }
+    /// Sets the end cap
+    pub fn end_cap(mut self, cap: LineCap) -> Self {
+        self.end_cap = cap;
+        self
+    }
+    /// Sets the miter limit, clamped to at least 1
+    pub fn miter_limit(mut self, limit: f32) -> Self {
+        self.miter_limit = if limit.is_finite() {
+            limit.max(1.0)
+        } else {
+            4.0
+        };
+        self
+    }
+    /// Sets the winding direction of closed primitives added after this call
+    pub fn winding(mut self, winding: Winding) -> Self {
+        self.winding = winding;
         self
     }
 
@@ -544,7 +754,7 @@ impl<'a> PathBuilder<'a> {
         self.finish(false);
         self.builder.add_rectangle(
             &Box2D::new(Point2D::new(0.0, 0.0), Point2D::new(size.x, size.y)),
-            Winding::Positive,
+            self.winding.into(),
         );
         self
     }
@@ -561,7 +771,7 @@ impl<'a> PathBuilder<'a> {
         };
 
         self.builder
-            .add_rounded_rectangle(&rect, &corners, Winding::Positive);
+            .add_rounded_rectangle(&rect, &corners, self.winding.into());
 
         self
     }
@@ -569,7 +779,19 @@ impl<'a> PathBuilder<'a> {
     pub fn circle(mut self, radius: f32) -> Self {
         self.finish(false);
         self.builder
-            .add_circle(Point::new(0.0, 0.0), radius, Winding::Positive);
+            .add_circle(Point::new(0.0, 0.0), radius, self.winding.into());
+        self
+    }
+    /// Adds an ellipse centered at the local origin
+    pub fn ellipse(mut self, radii: impl Into<Vec2>) -> Self {
+        self.finish(false);
+        let radii = radii.into();
+        self.builder.add_ellipse(
+            Point::new(0.0, 0.0),
+            vector(radii.x, radii.y),
+            Angle::radians(0.0),
+            self.winding.into(),
+        );
         self
     }
 }
@@ -578,32 +800,53 @@ impl Drop for PathBuilder<'_> {
     fn drop(&mut self) {
         self.finish(false);
         let path = std::mem::take(&mut self.builder).build();
+        let scale = self.scale.x.abs().max(self.scale.y.abs()).max(1e-5);
+        let tolerance = self.tolerance / scale;
         let mut geometry: VertexBuffers<Vertex, u16> = VertexBuffers::new();
 
         if let Some(fill_color) = self.fill_color {
-            FillTessellator::new()
-                .tessellate_path(
-                    &path,
-                    &Default::default(),
-                    &mut BuffersBuilder::new(&mut geometry, |vertex: FillVertex| {
-                        let [x, y] = vertex.position().to_array();
-                        Vertex::new([x, y], fill_color.components(), [0.0, 0.0])
-                    }),
-                )
-                .unwrap();
+            let options = FillOptions::default()
+                .with_tolerance(tolerance)
+                .with_fill_rule(self.fill_rule.into())
+                .with_intersections(self.handle_intersections);
+            let start_v = geometry.vertices.len();
+            let start_i = geometry.indices.len();
+            if let Err(error) = FillTessellator::new().tessellate_path(
+                &path,
+                &options,
+                &mut BuffersBuilder::new(&mut geometry, |vertex: FillVertex| {
+                    let [x, y] = vertex.position().to_array();
+                    Vertex::new([x, y], fill_color.components(), [0.0, 0.0])
+                }),
+            ) {
+                geometry.vertices.truncate(start_v);
+                geometry.indices.truncate(start_i);
+                eprintln!("path fill tessellation failed: {error:?}");
+            }
         }
 
         if let Some(stroke_color) = self.stroke_color {
-            StrokeTessellator::new()
-                .tessellate_path(
-                    &path,
-                    &StrokeOptions::default().with_line_width(self.thickness),
-                    &mut BuffersBuilder::new(&mut geometry, |vertex: StrokeVertex| {
-                        let [x, y] = vertex.position().to_array();
-                        Vertex::new([x, y], stroke_color.components(), [0.0, 0.0])
-                    }),
-                )
-                .unwrap();
+            let options = StrokeOptions::default()
+                .with_line_width(self.thickness)
+                .with_tolerance(tolerance)
+                .with_line_join(self.line_join.into())
+                .with_start_cap(self.start_cap.into())
+                .with_end_cap(self.end_cap.into())
+                .with_miter_limit(self.miter_limit);
+            let start_v = geometry.vertices.len();
+            let start_i = geometry.indices.len();
+            if let Err(error) = StrokeTessellator::new().tessellate_path(
+                &path,
+                &options,
+                &mut BuffersBuilder::new(&mut geometry, |vertex: StrokeVertex| {
+                    let [x, y] = vertex.position().to_array();
+                    Vertex::new([x, y], stroke_color.components(), [0.0, 0.0])
+                }),
+            ) {
+                geometry.vertices.truncate(start_v);
+                geometry.indices.truncate(start_i);
+                eprintln!("path stroke tessellation failed: {error:?}");
+            }
         }
 
         let rot = Mat2::from_angle(self.rotation);
@@ -620,6 +863,8 @@ impl Drop for PathBuilder<'_> {
             for (i, idx) in indices.iter_mut().enumerate().take(idx_count) {
                 *idx = base + geometry.indices[i];
             }
+        } else if vert_count > 0 {
+            eprintln!("path geometry dropped: batch limits exceeded");
         }
     }
 }
