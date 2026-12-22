@@ -62,6 +62,7 @@
 mod camera;
 mod color;
 mod graphics;
+mod hook;
 mod primitives;
 #[cfg(feature = "text")]
 mod text;
@@ -89,6 +90,7 @@ pub mod time {
 }
 
 pub mod render {
+    pub use crate::hook::FrameHook;
     #[cfg(feature = "text")]
     pub use crate::text::{Align, TextBuilder, TextSpan};
     pub use crate::{
@@ -102,7 +104,12 @@ pub mod render {
     };
     pub use egor_render::{
         ClipRect, MemoryHints, Msaa, Shader, ShaderId, Space, Texture, TextureFilter,
-        TextureRegion, Uniform, target::OffscreenTarget,
+        TextureRegion, Uniform,
+        graph::{
+            CANVAS, ColorLoad, Extent, FRAME, GraphError, Name, PassContext, PassDesc, PassGraph,
+            ResourceDesc, ResourceKind,
+        },
+        target::OffscreenTarget,
     };
 }
 

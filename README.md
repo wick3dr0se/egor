@@ -24,6 +24,7 @@
 - **View scaling:** fixed logical resolution with stretch, letterbox or crop
 - **Draw control:** clips that nest, layers and per-draw world/screen space
 - **Custom shaders:** a WGSL pipeline per effect, with uniforms written each frame
+- **Render graph:** hooks declare color and depth passes that compose around the 2D layer, with owned targets and ordering
 - **Offscreen targets:** draw into a target then sample it as a texture
 - **Efficiency:** one batched pipeline for shapes, textures and glyphs over raw wgpu; a crowded scene costs few draws and steady frames reuse their buffers instead of rebuilding them
 - **Input:** keyboard and mouse state with pressed and released edges

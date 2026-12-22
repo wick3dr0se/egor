@@ -17,10 +17,39 @@ pub use egor_app::{AppConfig, ControlFlow, FullscreenMode, WindowEvent};
 use egor_app::{AppHandler, AppRunner, LogicalSize, Window, input::Input, time::FrameTimer};
 use egor_render::{
     MemoryHints, Msaa, Renderer,
+    graph::{
+        CANVAS, ColorLoad, GraphCache, GraphResources, Name, PassContext, PassDesc, PassGraph,
+        PassHandler, ResourceViews,
+    },
     target::{Backbuffer, RenderTarget},
 };
 
+use crate::hook::FrameHook;
+
 type UpdateFn = dyn FnMut(&mut FrameContext);
+
+enum PassOwner {
+    Draw,
+    Hook(usize),
+}
+
+const DRAW_PASS: Name = "egor.draw";
+
+struct FramePasses<'a> {
+    renderer: &'a Renderer,
+    batches: &'a mut BatchList,
+    hooks: &'a mut [Box<dyn FrameHook>],
+    owners: &'a [PassOwner],
+}
+
+impl PassHandler for FramePasses<'_> {
+    fn render(&mut self, pass_id: usize, pass: &PassDesc, ctx: &mut PassContext<'_, '_>) {
+        match self.owners[pass_id] {
+            PassOwner::Draw => self.batches.draw(self.renderer, &mut *ctx.pass),
+            PassOwner::Hook(index) => self.hooks[index].render(pass.name, ctx),
+        }
+    }
+}
 
 pub struct AppControl<'a> {
     window: &'a Window,
@@ -101,6 +130,8 @@ pub struct FrameContext<'a> {
 pub struct App {
     events: Vec<WindowEvent>,
     update: Option<Box<UpdateFn>>,
+    hooks: Vec<Box<dyn FrameHook>>,
+    graph_cache: GraphCache,
     config: AppConfig,
     vsync: bool,
     memory_hints: MemoryHints,
@@ -134,6 +165,8 @@ impl App {
         Self {
             events: Vec::new(),
             update: None,
+            hooks: Vec::new(),
+            graph_cache: GraphCache::new(),
             config,
             vsync,
             memory_hints: MemoryHints::Performance,
@@ -186,6 +219,9 @@ impl App {
     }
 
     /// Run the app with a per-frame update closure
+    ///
+    /// Registered [`FrameHook`]s update before the closure and contribute their passes
+    /// to the graph. A hooks-only app passes an empty closure.
     pub fn run(mut self, #[allow(unused_mut)] mut update: impl FnMut(&mut FrameContext) + 'static) {
         #[cfg(all(feature = "hot_reload", not(target_arch = "wasm32")))]
         let update = {
@@ -201,7 +237,19 @@ impl App {
             }
         };
         self.update = Some(Box::new(update));
+        self.start();
+    }
 
+    /// Attach a frame hook that contributes passes to the render graph
+    ///
+    /// Can be called more than once; hooks update and register passes in attachment
+    /// order. Start the app with [`Self::run`]; hooks run alongside its update closure.
+    pub fn with_hook(mut self, hook: impl FrameHook + 'static) -> Self {
+        self.hooks.push(Box::new(hook));
+        self
+    }
+
+    fn start(mut self) {
         let config = std::mem::take(&mut self.config);
         AppRunner::new(self, config).run();
     }
@@ -279,9 +327,9 @@ impl AppHandler<Renderer> for App {
         timer: &FrameTimer,
     ) {
         self.exit_requested = false;
-        let Some(update) = &mut self.update else {
+        if self.update.is_none() && self.hooks.is_empty() {
             return;
-        };
+        }
         let Some(backbuffer) = &mut self.backbuffer else {
             return;
         };
@@ -291,10 +339,8 @@ impl AppHandler<Renderer> for App {
 
         let (w, h) = backbuffer.size();
         let device = renderer.device().clone();
-        // the queue is only touched by egui's own pass
-        #[cfg(feature = "ui")]
-        let queue = renderer.queue().clone();
         let format = backbuffer.format();
+        let samples = renderer.samples();
         let scale = (window.scale_factor() as f32).max(0.1);
         #[cfg(feature = "text")]
         let text_system = self.text_system.as_mut().unwrap();
@@ -329,7 +375,12 @@ impl AppHandler<Renderer> for App {
             #[cfg(feature = "ui")]
             egui_ctx,
         };
-        update(&mut ctx);
+        for hook in &mut self.hooks {
+            hook.update(&mut ctx);
+        }
+        if let Some(update) = &mut self.update {
+            update(&mut ctx);
+        }
 
         let requested_size = ctx.app.requested_size;
         let requested_vsync = ctx.app.requested_vsync;
@@ -349,15 +400,67 @@ impl AppHandler<Renderer> for App {
         #[cfg(feature = "text")]
         text_system.flush(renderer);
 
-        {
+        if self.hooks.is_empty() {
             let mut r_pass = Renderer::begin_render_pass(
                 &mut frame.encoder,
                 &frame.view,
                 frame.resolve.as_ref(),
                 clear,
             );
-
             self.batches.draw(renderer, &mut r_pass);
+        } else {
+            let mut graph = PassGraph::new(format, (w, h), samples, clear);
+            let mut owners = Vec::new();
+            for (index, hook) in self.hooks.iter_mut().enumerate() {
+                let start = graph.pass_count();
+                hook.passes(&mut graph);
+                let end = graph.pass_count();
+                owners.extend((start..end).map(|_| PassOwner::Hook(index)));
+            }
+            graph.pass(PassDesc::new(DRAW_PASS).color(CANVAS, ColorLoad::Load));
+            owners.push(PassOwner::Draw);
+
+            match graph.compile() {
+                Ok(graph) => {
+                    self.graph_cache.sync(&device, &graph);
+                    let mut resources = GraphResources::new();
+                    let frame_views =
+                        ResourceViews::external(frame.view.clone(), frame.resolve.clone());
+                    for resource in graph.resources() {
+                        let views = if resource.external || resource.alias.is_some() {
+                            frame_views.clone()
+                        } else {
+                            self.graph_cache
+                                .views(resource.name)
+                                .expect("compiled graph resource was not allocated")
+                        };
+                        resources.insert(resource.name, views);
+                    }
+                    let mut passes = FramePasses {
+                        renderer: &*renderer,
+                        batches: &mut self.batches,
+                        hooks: &mut self.hooks,
+                        owners: &owners,
+                    };
+                    graph.execute(
+                        &device,
+                        renderer.queue(),
+                        &mut frame.encoder,
+                        &resources,
+                        &mut passes,
+                    );
+                }
+                Err(error) => {
+                    eprintln!("egor graph: {error}");
+                    let mut r_pass = Renderer::begin_render_pass(
+                        &mut frame.encoder,
+                        &frame.view,
+                        frame.resolve.as_ref(),
+                        clear,
+                    );
+                    self.batches.draw(renderer, &mut r_pass);
+                }
+            }
         }
 
         self.batches.reset();
@@ -370,7 +473,7 @@ impl AppHandler<Renderer> for App {
             let render_data = self.egui.as_mut().unwrap().end_frame(window);
             self.egui.as_mut().unwrap().render(
                 &device,
-                &queue,
+                renderer.queue(),
                 &mut frame.encoder,
                 &egui_view,
                 w,
