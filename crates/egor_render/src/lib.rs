@@ -1,5 +1,6 @@
 pub mod batch;
 pub mod frame;
+pub mod graph;
 pub mod instance;
 mod pipeline;
 pub mod target;
