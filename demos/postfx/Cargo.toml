@@ -1,0 +1,9 @@
+[package]
+name = "demo_egor_postfx"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+egor = { path = "../../" }
+wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"] }

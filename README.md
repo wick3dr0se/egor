@@ -173,9 +173,8 @@ xcrun simctl launch --console-pty booted com.example.yourapp
 
 There are two ways to reload while the app runs. The first needs no tooling at all.
 
-**Assets.** Read the file when you draw it and the edit is live on the next frame.
-[demos/hot_postfx](demos/hot_postfx) reads `shaders/{effect}.wgsl` every frame, so a shader edit
-shows up in a running app under plain `cargo run`.
+**Assets.** Read the file when you draw it and the edit is live on the next frame; no feature or
+CLI is needed.
 
 **Code.** Compile with the `hot_reload` feature, which wraps `AppHandler::update`, and run the
 [Dioxus CLI](https://docs.rs/crate/dioxus-cli/latest). Keep the CLI in the 0.7 line to match
@@ -206,8 +205,8 @@ let game = game.as_mut().unwrap();
 
 The setup function has to be a function item, not a closure, and everything the state needs belongs
 in it. Editing a struct field used elsewhere, without touching that function, is still unsafe.
-[demos/hot_postfx](demos/hot_postfx) uses this, holding the effect name in its setup function so
-the rebuild shows on screen.
+[demos/hot_reload](demos/hot_reload) shows the simple case: speed and colors are plain locals in
+the frame closure, so editing them patches live without rebuilding state.
 
 > [!NOTE]
 > Subsecond hot-reloading is experimental; native is working. The watcher needs a terminal: piping
