@@ -24,6 +24,9 @@ pub struct Input {
     mouse_wheel_delta: f32,
     touches: HashMap<u64, Touch>,
     primary_touch: Option<u64>,
+    /// Mouse button a UI press owns; while held, other buttons and all their
+    /// releases stay out of Input.
+    ui_button: Option<MouseButton>,
 }
 
 impl Input {
@@ -47,6 +50,7 @@ impl Input {
             touch.ended = true;
         }
         self.primary_touch = None;
+        self.ui_button = None;
 
         self.mouse_delta = (0.0, 0.0);
         self.mouse_wheel_delta = 0.0;
@@ -61,7 +65,10 @@ impl Input {
 
     /// A UI keeps a press it took, but a release still lands for a key the app holds
     pub(crate) fn set_key(&mut self, key: KeyCode, state: ElementState, consumed: bool) {
-        if consumed && !(state == ElementState::Released && self.key_held(key)) {
+        if state == ElementState::Pressed && consumed {
+            return;
+        }
+        if state == ElementState::Released && !self.key_held(key) {
             return;
         }
 
@@ -89,7 +96,17 @@ impl Input {
         state: ElementState,
         consumed: bool,
     ) {
-        if consumed && !(state == ElementState::Released && self.mouse_held(button)) {
+        if state == ElementState::Pressed {
+            if consumed || self.ui_button.is_some() {
+                if self.ui_button.is_none() && !self.mouse_held(button) {
+                    self.ui_button = Some(button);
+                }
+                return;
+            }
+        } else if self.ui_button == Some(button) {
+            self.ui_button = None;
+            return;
+        } else if !self.mouse_held(button) {
             return;
         }
 

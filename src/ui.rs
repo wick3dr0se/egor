@@ -46,6 +46,9 @@ impl EguiRenderer {
     }
 
     pub fn end_frame(&mut self, window: &Window) -> EguiFrame {
+        // egui registers its background layer every pass; without a root Ui
+        // it claims the whole window on passes that draw no widgets.
+        let _ = self.ctx.root_ui(|_| {});
         let output = self.ctx.end_pass();
         self.state
             .handle_platform_output(window, output.platform_output);
